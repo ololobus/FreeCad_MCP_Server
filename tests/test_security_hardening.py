@@ -11,14 +11,14 @@ from email.message import Message
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-sys.path.insert(0, str(ROOT / "freecad_addon"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "freecad_addon"))
 
 from freecad_ai_bridge import approval, auth, endpoint, security, transport, workspace
 from freecad_ai_bridge.contracts import BRIDGE_API_VERSION, BridgeError
 from freecad_mcp import cli, connection
 
+ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "aB0123456789_" * 4
 ENV = {"FREECAD_MCP_TOKEN": TOKEN}
 

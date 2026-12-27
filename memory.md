@@ -28,6 +28,13 @@ Plan und Arbeitsregeln: [AGENTS.md](AGENTS.md). Bisheriger Audit: [docs/AUDIT.md
 - Host test workflow [run 52180369055](https://github.com/ololobus/FreeCad_MCP_Server/actions/runs/52180369055) failed before any jobs ran: YAML syntax at line 36 (plain scalar contains `: ` after `--only-binary=:all:`). Converted the command to a YAML block scalar without changing install flags. Ruby/Psych syntax parsing of all five workflows passed. GitHub rerun, host tests, CodeQL, macOS audit and GUI gate still pending verification. No merge or push performed by the assistant.
 
 
+### Ruff follow-up (2026-12-27)
+
+- Push workflow [52180834866](https://github.com/ololobus/FreeCad_MCP_Server/actions/runs/52180834866) for head `111a4d0` reached the jobs; wheel build and unpinned MCP 2.x host tests passed, Ruff exited 1. GitHub requires sign-in for detailed logs; the exact diagnostics could not be retrieved. Ruff 0.17.8 is absent from the local offline cache.
+- Removed the pre-import `ROOT` assignment from two locally identified potential E402 sites (`test_auth.py`, `test_security_hardening.py`) while retaining checkout-specific sys.path setup. Use GitHub output format for Ruff to surface future diagnostics as annotations; all configured rules and failure conditions are unchanged.
+- Diagnostic host suite: Ran 202 tests, OK (skipped=12), 8.281 s. Workflow YAML syntax checks and git diff --check passed. Ruff itself is not verified; obtain the actual job diagnostics or run the pinned Ruff version, then rerun the CI gate. No push or merge performed by the assistant.
+
+
 ## Release-Pruefung c06b9e7 (2026-12-27, Windows)
 
 - `release_check.py` mit 1.1.4 und 26.3.0: 39 PASS, 0 FAIL, 1 SKIP (Ruff nicht in der venv, separat ohne Befund). Stage 12 je 66/66, native je 140, Smoke je 9/9.

@@ -54,7 +54,7 @@ jobs:
       - name: Ruff check (rules in pyproject.toml)
         run: |
           python -m pip install "ruff==0.17.8"
-          ruff check src freecad_addon tests scripts
+          ruff check --output-format=github src freecad_addon tests scripts
 
   sdk-latest:
     name: host tests (newest mcp 2.x, unpinned)

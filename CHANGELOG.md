@@ -9,6 +9,11 @@ Ausfuehrliche Laufdaten: [memory.md](memory.md); Vertraege: [docs/CONTRACTS.md](
 Kategorien: **Neu** (Tools/Optionen), **Geaendert** (Vertrag/Verhalten, Migrationen
 markiert), **Behoben** (Fehler mit Ursache), **Tests**, **Doku**.
 
+## 2026-12-27 — Ruff CI follow-up (unreleased)
+
+- **Changed:** move test module globals after imports in two potential E402 sites; emit Ruff results as GitHub annotations without changing lint rules.
+- **Tests:** 202 diagnostic host tests, OK (12 skips); workflow YAML parses. Actual Ruff results remain open because its log requires authentication and the pinned binary is unavailable offline.
+
 ## 2026-12-27 — fork PR CI workflow syntax fix (unreleased)
 
 - **Fixed:** host workflow failed to parse a plain YAML scalar containing `--only-binary=:all:` followed by a space. Use a block scalar, preserving the hash-checked binary-only install command.

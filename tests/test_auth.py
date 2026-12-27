@@ -9,9 +9,8 @@ from pathlib import Path
 from unittest import mock
 from xmlrpc.server import SimpleXMLRPCServer
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-sys.path.insert(0, str(ROOT / "freecad_addon"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "freecad_addon"))
 
 from freecad_ai_bridge import auth, transport
 from freecad_mcp import connection
