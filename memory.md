@@ -21,6 +21,13 @@ Plan und Arbeitsregeln: [AGENTS.md](AGENTS.md). Bisheriger Audit: [docs/AUDIT.md
 - Updated CI minimum Python, host gates on fork branch pushes and on-demand Windows hardened GUI smoke (not run remotely). Full pip-audit/Ruff, exact lock install and regeneration, build/CI dependencies, real GUI/MCP-to-RPC/confirmation and historical gate migration remain open. See [validation](docs/SECURITY_VALIDATION.md) for reproducibility and exact diagnostic differences. No push, release, addon installation or live-session restart; remain on the feature branch.
 
 
+### Fork PR #1 CI follow-up (2026-12-27)
+
+- User opened [fork PR #1](https://github.com/ololobus/FreeCad_MCP_Server/pull/1) with the three reviewed commits, head `0d14e46`.
+- At inspection, both the push and PR dependency-audit workflows report success on Ubuntu and Windows for Python 3.11–3.14 (eight jobs each), with four macOS jobs each queued. Do not treat the incomplete matrix as a full pass.
+- Host test workflow [run 52180369055](https://github.com/ololobus/FreeCad_MCP_Server/actions/runs/52180369055) failed before any jobs ran: YAML syntax at line 36 (plain scalar contains `: ` after `--only-binary=:all:`). Converted the command to a YAML block scalar without changing install flags. Ruby/Psych syntax parsing of all five workflows passed. GitHub rerun, host tests, CodeQL, macOS audit and GUI gate still pending verification. No merge or push performed by the assistant.
+
+
 ## Release-Pruefung c06b9e7 (2026-12-27, Windows)
 
 - `release_check.py` mit 1.1.4 und 26.3.0: 39 PASS, 0 FAIL, 1 SKIP (Ruff nicht in der venv, separat ohne Befund). Stage 12 je 66/66, native je 140, Smoke je 9/9.

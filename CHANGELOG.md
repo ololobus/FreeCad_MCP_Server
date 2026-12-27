@@ -9,6 +9,11 @@ Ausfuehrliche Laufdaten: [memory.md](memory.md); Vertraege: [docs/CONTRACTS.md](
 Kategorien: **Neu** (Tools/Optionen), **Geaendert** (Vertrag/Verhalten, Migrationen
 markiert), **Behoben** (Fehler mit Ursache), **Tests**, **Doku**.
 
+## 2026-12-27 — fork PR CI workflow syntax fix (unreleased)
+
+- **Fixed:** host workflow failed to parse a plain YAML scalar containing `--only-binary=:all:` followed by a space. Use a block scalar, preserving the hash-checked binary-only install command.
+- **Tests:** all five workflow files parse with Ruby/Psych; GitHub rerun pending. Initial dependency audit jobs succeeded on Ubuntu and Windows (Python 3.11–3.14); macOS jobs queued at inspection.
+
 ## 2026-12-27 — dependency security update and isolated native validation (unreleased)
 
 - **Migration:** host Python 3.11+; HTTPX2/HTTPCore2 2.18.2 fixes known vulnerable pins (GHSA-wwwj-544w-g5v6). Targeted lock update with PyPI-checked hashes; full regeneration and exact installation still open.
