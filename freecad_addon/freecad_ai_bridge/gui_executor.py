@@ -59,8 +59,7 @@ def _make_waker(executor):
 class _Task:
     """A single operation to execute on the GUI thread."""
 
-    def __init__(self, code: str = None, module: str = None, function: str = None, args_json: str = None):
-        self.code = code
+    def __init__(self, module: str = None, function: str = None, args_json: str = None):
         self.module = module
         self.function = function
         self.args_json = args_json
@@ -142,45 +141,28 @@ class GuiExecutor:
             if not task.future.set_running_or_notify_cancel():
                 continue
             try:
-                if task.code is not None:
-                    result = self._execute_code(task.code)
-                elif task.module is not None:
+                if task.module is not None:
                     result = self._execute_function(task.module, task.function, task.args_json)
                 else:
-                    raise ValueError("Task has no code or function")
+                    raise ValueError("Task has no function")
                 task.future.set_result(result)
             except Exception as e:
                 task.future.set_exception(e)
-
-    def _execute_code(self, code: str) -> Any:
-        """Execute arbitrary Python code and return result."""
-        from freecad_ai_bridge import approval
-
-        if approval.mode() != "off":
-            approval.require("Run Python code (developer mode)")
-        import FreeCAD
-        import FreeCADGui
-        global_ns = {"__builtins__": __builtins__, "FreeCAD": FreeCAD, "FreeCADGui": FreeCADGui}
-        exec(code, global_ns, global_ns)
-
-        # Recompute and update GUI
-        if FreeCAD.ActiveDocument:
-            FreeCAD.ActiveDocument.recompute()
-        if FreeCAD.GuiUp:
-            FreeCADGui.updateGui()
-
-        return global_ns.get("result", global_ns.get("__result__", None))
 
     def _execute_function(self, module: str, function: str, args_json: str) -> Any:
         """Execute a specific function from a module."""
         from freecad_ai_bridge.security import resolve_function
         from freecad_ai_bridge.contracts import BridgeError
         from freecad_ai_bridge.transactions import document_transaction
+        from freecad_ai_bridge import workspace
 
         func = resolve_function(module, function)
         args = json.loads(args_json) if args_json else []
 
-        if module == "freecad_ai_bridge.operations" and function in {"get_capabilities", "resolve_reference", "execute_batch"}:
+        if function != "get_capabilities":
+            workspace.check_documents(FreeCAD.listDocuments().values())
+
+        if module == "freecad_ai_bridge.operations" and function in {"get_capabilities", "execute_batch"}:
             if not isinstance(args, dict):
                 raise ValueError("Contract operation arguments must be an object")
             return func(**args)
@@ -255,6 +237,8 @@ class GuiExecutor:
             raise BridgeError("document_not_found", "No document named")
         from freecad_ai_bridge import approval
 
+        bound.apply_defaults()
+        workspace.check_arguments(module, function, bound.arguments, doc)
         approval.check(module, function, dict(bound.arguments), mutates, doc)
         if doc:
             for key in ("obj_name", "base_name", "tool_name", "sketch_name", "feature_name", "spine_name", "body_name",
@@ -295,10 +279,6 @@ class GuiExecutor:
             if mutates and FreeCAD.GuiUp:
                 FreeCADGui.updateGui()
         return result
-
-    def run(self, code: str, timeout: float = None) -> Any:
-        """Submit code for execution on GUI thread and wait for result."""
-        return self._submit(_Task(code=code), timeout)
 
     def run_function(self, module: str, function: str, args_json: str, timeout: float = None) -> Any:
         """Submit a function call for execution on GUI thread and wait for result."""

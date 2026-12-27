@@ -14,20 +14,22 @@ from freecad_ai_bridge.security import raw_python_enabled, resolve_function  # n
 
 
 class ConnectionSecurityTests(unittest.TestCase):
-    def test_developer_mode_requires_exact_process_opt_in(self):
+    def test_developer_mode_cannot_be_enabled(self):
         with patch.dict("os.environ", {}, clear=True):
             self.assertFalse(raw_python_enabled())
         for value in ["", "0", "true", "True", "yes", "01", " 1", "1 ", "1"]:
             with self.subTest(value=value), patch.dict("os.environ", {"FREECAD_MCP_ALLOW_RAW_PYTHON": value}, clear=True):
-                self.assertEqual(raw_python_enabled(), value == "1")
+                self.assertFalse(raw_python_enabled())
 
     def test_transport_sets_socket_timeout(self):
         connection = _TimeoutTransport(1.25).make_connection("127.0.0.1:9875")
         self.assertEqual(connection.timeout, 1.25)
 
     def test_connect_uses_configured_transport(self):
-        with patch("xmlrpc.client.ServerProxy") as proxy:
+        with patch.dict("os.environ", {"FREECAD_MCP_TOKEN": "a" * 40}), patch("xmlrpc.client.ServerProxy") as proxy:
             proxy.return_value.ping.return_value = "pong"
+            from freecad_mcp.connection import EXPECTED_BRIDGE_API_VERSION
+            proxy.return_value.get_bridge_api_version.return_value = EXPECTED_BRIDGE_API_VERSION
             self.assertTrue(FreeCADConnection(timeout=2.5).connect())
             self.assertEqual(proxy.call_args.kwargs["transport"].timeout, 2.5)
 
@@ -62,12 +64,12 @@ class ConnectionSecurityTests(unittest.TestCase):
     def test_only_locally_defined_functions_are_rpc_targets(self):
         module_name = "freecad_ai_bridge.operations"
         module = types.ModuleType(module_name)
-        exec("def allowed():\n    return 42\n", module.__dict__)
+        exec("def create_document():\n    return 42\n", module.__dict__)
         module.imported = lambda: None
         module.constructor = dict
         with patch.dict(sys.modules, {module_name: module}):
-            self.assertEqual(resolve_function(module_name, "allowed")(), 42)
-            for name in ["imported", "constructor", "missing"]:
+            self.assertEqual(resolve_function(module_name, "create_document")(), 42)
+            for name in ["imported", "constructor", "missing", "allowed"]:
                 with self.subTest(name=name), self.assertRaises(ValueError) as caught:
                     resolve_function(module_name, name)
                 self.assertEqual(caught.exception.code, "rpc_not_allowed")

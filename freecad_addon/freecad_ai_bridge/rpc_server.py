@@ -5,20 +5,20 @@ to the GUI thread via a queue + QTimer pattern for thread safety.
 """
 
 import json
-import ipaddress
 import threading
-import traceback
 import uuid
 from collections import OrderedDict
 from datetime import datetime, timezone
-from xmlrpc.server import SimpleXMLRPCServer, SimpleXMLRPCRequestHandler
+from xmlrpc.server import SimpleXMLRPCServer
 
 import FreeCAD
 
-from freecad_ai_bridge import activity, auth, locks
+from freecad_ai_bridge import activity, auth, locks, workspace
 from freecad_ai_bridge.gui_executor import GuiExecutor
-from freecad_ai_bridge.contracts import BridgeError, error_response
-from freecad_ai_bridge.security import check_command, check_module, raw_python_enabled
+from freecad_ai_bridge.contracts import BRIDGE_API_VERSION, BridgeError, error_response
+from freecad_ai_bridge.security import check_operation
+from freecad_ai_bridge.endpoint import startup_enabled, validate_endpoint
+from freecad_ai_bridge.transport import RequestHandler
 
 _server = None
 _server_thread = None
@@ -26,20 +26,6 @@ _executor = None
 _jobs = OrderedDict()
 _jobs_lock = threading.Lock()
 _MAX_JOBS = 256
-
-
-class RequestHandler(SimpleXMLRPCRequestHandler):
-    rpc_paths = ("/RPC2",)
-
-    def do_POST(self):
-        if auth.reject_unauthorized(self):  # A3: opt-in shared secret (FREECAD_MCP_TOKEN); 401 before anything is processed
-            return
-        # A2: the MCP server names itself in a header; the service methods run on this thread and read it from locks.
-        locks.set_current_agent(self.headers.get(locks.AGENT_HEADER))
-        try:
-            super().do_POST()
-        finally:
-            locks.clear_current_agent()
 
 
 class FreecadRPCService:
@@ -51,27 +37,15 @@ class FreecadRPCService:
     def get_version(self) -> str:
         return ".".join(str(part) for part in FreeCAD.Version()[:3])
 
-    def execute(self, code: str) -> str:
-        """Execute Python code on the GUI thread and return the result as JSON."""
-        if not raw_python_enabled():
-            return json.dumps(error_response(BridgeError(
-                "raw_python_disabled", "Raw Python is disabled; use structured tools. "
-                "Developer mode requires FREECAD_MCP_ALLOW_RAW_PYTHON=1 before starting FreeCAD.")))
-        if not check_command(code):
-            return json.dumps({"error": "Command blocked by security filter"})
-
-        try:
-            result = _executor.run(code)
-            return json.dumps({"result": result})
-        except Exception as e:
-            return json.dumps({"error": str(e), "traceback": traceback.format_exc()})
+    def get_bridge_api_version(self) -> str:
+        return BRIDGE_API_VERSION
 
     def execute_function(self, module: str, function: str, args_json: str) -> str:
         """Execute a specific function with arguments on the GUI thread.
 
         This is the primary method used by MCP tools - safer than raw code execution.
         """
-        if not check_module(module) or function.startswith("_") or not function.isidentifier():
+        if not check_operation(module, function):
             return json.dumps(error_response(BridgeError("rpc_not_allowed", "Command blocked by security filter")))
 
         agent = locks.current_agent()
@@ -171,7 +145,7 @@ class FreecadRPCService:
             )
             return json.dumps({"result": result})
         except Exception as e:
-            return json.dumps({"error": str(e)})
+            return json.dumps(error_response(e))
 
 
 def _unknown_job(job_id: str) -> dict:
@@ -233,14 +207,16 @@ def start_server(host: str = "127.0.0.1", port: int = 9875):
     """Start the XML-RPC server in a daemon thread."""
     global _server, _server_thread, _executor
 
-    if host != "localhost" and not ipaddress.ip_address(host).is_loopback:
-        raise ValueError("The unauthenticated AI Bridge must bind to a loopback address")
-    auth.required_token()  # A3: a malformed FREECAD_MCP_TOKEN stops the start instead of silently running without authentication
+    if not startup_enabled():
+        raise ValueError("FreeCAD MCP is disabled; set FREECAD_MCP_ENABLE=1 to start the bridge")
+    host, port = validate_endpoint(host, port)
+    token = auth.required_token()
 
     if _server is not None:
         FreeCAD.Console.PrintWarning("AI Bridge RPC server already running.\n")
         return
 
+    workspace.configure_workspace()
     _executor = GuiExecutor()
     _executor.start()
 
@@ -251,7 +227,13 @@ def start_server(host: str = "127.0.0.1", port: int = 9875):
             allow_none=True,
             logRequests=False,
         )
-        _server.register_instance(FreecadRPCService())
+        _server.bridge_token = token
+        service = FreecadRPCService()
+        # Register only these methods; never expose instance attributes or newly added methods implicitly.
+        for name in ("ping", "get_version", "get_bridge_api_version", "execute_function", "start_job", "get_job",
+                     "cancel_job", "claim_document", "release_document", "get_document_locks", "get_activity_log",
+                     "get_document_state"):
+            _server.register_function(getattr(service, name), name)
 
         _server_thread = threading.Thread(target=_server.serve_forever, daemon=True)
         _server_thread.start()

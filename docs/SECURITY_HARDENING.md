@@ -1,10 +1,10 @@
 # Security hardening plan
 
-**Status:** in progress (2026-12-27). Base: upstream `a30e279` (2.1.0 / bridge API 1.0.0).
+**Status:** initial implementation in review (2026-12-27); full SDK/native validation and dependency audit remain release blockers. Base: upstream `a30e279` (2.1.0 / bridge API 1.0.0).
 
 ## Objective and threat model
 
-Provide a local, least-privilege FreeCAD bridge for mechanical 3D-printing workflows: parametric parts, sketches, assemblies, mesh/STEP exchange and drawing previews. Treat the MCP caller, RPC input, file paths and CAD documents as potentially untrusted. Prevent accidental writes outside the project, arbitrary Python execution and unintended network connections. Assume the installed FreeCAD binary, reviewed source and pinned dependencies are trusted. A compromised process running as the same OS user, malicious native file parser, or malicious dependency is outside the protection of application-level checks; use a separate OS account/VM for stronger isolation.
+Provide a local, least-privilege FreeCAD bridge for mechanical 3D-printing workflows: parametric parts, sketches, assemblies, mesh/STEP exchange and drawing previews. Treat MCP caller input and file paths as potentially untrusted. CAD documents themselves must come from trusted sources because native parsing and recomputation are outside the bridge's application-level policy. Prevent accidental writes outside the project, arbitrary Python execution and unintended network connections. Assume the installed FreeCAD binary, reviewed source and pinned dependencies are trusted. A compromised process running as the same OS user, malicious native file parser, or malicious dependency is outside the protection of application-level checks; use a separate OS account/VM for stronger isolation.
 
 ## Stages and acceptance criteria
 

@@ -1,5 +1,7 @@
 # Benutzerhandbuch: Einrichtung, Client-Konfigurationen, Beispiel-Workflows (Plan B, 2026-12-20)
 
+> **Historical upstream documentation.** The security and installation instructions here are superseded by the [hardened setup guide](HARDENED_SETUP.md). Raw Python, unauthenticated RPC and BIM/FEM/CAM opt-ins are not supported in this fork.
+
 Kurzfassung der Installation steht in der [README](../README.de.md); hier stehen fertige Konfigurationen je Client, die
 Umgebungsvariablen an einer Stelle und fuenf Arbeitsablaeufe zum Nachmachen. Alle JSON-Bloecke werden von
 `tests/test_user_guide.py` auf gueltiges JSON und auf bekannte Umgebungsvariablen geprueft; die Arbeitsablaeufe sind

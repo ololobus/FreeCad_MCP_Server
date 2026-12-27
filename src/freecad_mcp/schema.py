@@ -164,7 +164,8 @@ def _serialized(function):
 
 TOOLSETS_ENVIRONMENT = "FREECAD_MCP_TOOLSETS"
 OPTIONAL_TOOLSETS = ("sketch", "part", "partdesign", "assembly", "techdraw", "draft", "mesh")
-OPT_IN_TOOLSETS = ("bim", "fem", "procurement", "cam", "coordination")  # not part of "all"/default; enabled only by naming them (e.g. FREECAD_MCP_TOOLSETS=all,bim,fem)
+OPT_IN_TOOLSETS = ("procurement", "coordination")
+DISABLED_TOOLSETS = ("bim", "fem", "cam")
 DEFAULT_TOOLSETS = ("core",) + OPTIONAL_TOOLSETS
 # "basic" is a hand-picked selection across the default sets for normal parts; it replaces "core" instead of adding to it.
 BASIC_TOOLSET = "basic"
@@ -204,14 +205,14 @@ def toolset_of(tool_name):
         return "part"
     if tool_name == "create_sketch":
         return "sketch"
-    return prefix if prefix in OPTIONAL_TOOLSETS + OPT_IN_TOOLSETS else "core"
+    return prefix if prefix in OPTIONAL_TOOLSETS + OPT_IN_TOOLSETS + DISABLED_TOOLSETS else "core"
 
 
 def enabled_toolsets(raw=None):
     """Parse FREECAD_MCP_TOOLSETS: unset/empty/'all' = every default tool; else comma list, core always included
     unless "basic" is named.
 
-    'all' means the default sets only; opt-in sets (OPT_IN_TOOLSETS) must be named, e.g. 'all,bim'."""
+    'all' means the default sets only; opt-in sets (OPT_IN_TOOLSETS) must be named, e.g. 'all,coordination'."""
     raw = os.environ.get(TOOLSETS_ENVIRONMENT) if raw is None else raw
     if raw is None or raw.strip() == "" or raw.strip().lower() == "all":
         return frozenset(DEFAULT_TOOLSETS)
@@ -225,7 +226,8 @@ def enabled_toolsets(raw=None):
 
 
 def is_exposed(tool_name, enabled):
-    return toolset_of(tool_name) in enabled or (BASIC_TOOLSET in enabled and tool_name in BASIC_TOOLS)
+    return (tool_name != "execute_python" and toolset_of(tool_name) not in DISABLED_TOOLSETS and
+            (toolset_of(tool_name) in enabled or (BASIC_TOOLSET in enabled and tool_name in BASIC_TOOLS)))
 
 
 # Default tools left out of this process by FREECAD_MCP_TOOLSETS, per set; filled while the server registers its tools.

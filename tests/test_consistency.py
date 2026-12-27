@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
-ALL_OPT_INS = "all,bim,fem,procurement,cam"  # the sets the READMEs total up; "coordination" (A2) is documented separately
+ALL_OPT_INS = "all,procurement"  # the sets the READMEs total up; "coordination" (A2) is documented separately
 REGISTRY_TOOLSETS = ALL_OPT_INS + ",coordination"
 
 
@@ -41,12 +41,13 @@ class VersionConsistencyTests(unittest.TestCase):
         self.assertTrue((ROOT / "docs" / f"RELEASE_{version}.md").is_file(), f"docs/RELEASE_{version}.md missing")
 
     def test_bridge_api_version_is_identical_in_host_addon_and_readmes(self):
-        from freecad_mcp import server
+        from freecad_mcp.connection import EXPECTED_BRIDGE_API_VERSION
         contracts = _read("freecad_addon/freecad_ai_bridge/contracts.py")
         addon = re.search(r'^BRIDGE_API_VERSION\s*=\s*"([^"]+)"', contracts, re.MULTILINE).group(1)
-        self.assertEqual(server.EXPECTED_BRIDGE_API_VERSION, addon)
-        self.assertIn(f"(Bridge API {addon})", _read("README.md"))
-        self.assertIn(f"(Bridge-API {addon})", _read("README.de.md"))
+        self.assertEqual(EXPECTED_BRIDGE_API_VERSION, addon)
+        self.assertIn("hardened", addon)
+        self.assertIn("HARDENED_SETUP.md", _read("README.md"))
+        self.assertIn("HARDENED_SETUP.md", _read("README.de.md"))
 
 
 class PackagingTests(unittest.TestCase):
@@ -71,49 +72,16 @@ class ToolCountDocumentationTests(unittest.TestCase):
         for name in self.names:
             self.assertIn(self.schema.toolset_of(name), self.schema.TOOLSETS, name)
 
-    def test_readme_tool_counts_match_the_registry(self):
-        default = self.count("all")
-        bim, fem, proc, cam, coord = (self.count(f"all,{x}") - default for x in ("bim", "fem", "procurement", "cam", "coordination"))
-        core = self.count("core")
-        expected = {
-            "README.md": [
-                f"{default} tools for documents",
-                f"## Available tools ({default} by default; +{bim} BIM tools with `FREECAD_MCP_TOOLSETS=all,bim`; "
-                f"+{fem} FEM tools with `all,fem`; +{proc} procurement tools with `all,procurement`; "
-                f"+{cam} CAM tools with `all,cam`; +{coord} coordination tools with `all,coordination`)",
-                f"{default} default tools",
-                f"all {default} tools). The full tool list is about 0.5 MB of schema; `core` alone is {core} tools",
-                f"{bim} BIM/Arch tools on top of the {default} ({default + bim} in total; `bim` alone = {self.count('bim')} tools",
-                f"adds {fem} FEM tools ({default + fem} in total; `all,bim,fem` = {self.count('all,bim,fem')})",
-                f"adds {proc} procurement tools on top of the {default} ({default + proc} in total; "
-                f"`procurement` alone = {self.count('procurement')} tools",
-                f"`all,bim,fem,procurement` = {self.count('all,bim,fem,procurement')}",
-                f"adds {cam} CAM tools ({default + cam} in total; `cam` alone = {self.count('cam')} tools",
-                f"`all,bim,fem,procurement,cam` = {self.count(ALL_OPT_INS)}",
-                f"### FEM ({fem}, opt-in toolset `fem`, not part of the {default}",
-                f"### BIM/Arch ({bim}, opt-in toolset `bim`, not part of the {default}",
-            ],
-            "README.de.md": [
-                f"{default} Werkzeuge fuer Dokumente",
-                f"{default} Standard-Tools",
-                f"## Verfügbare Tools ({default}; +{bim} BIM mit `FREECAD_MCP_TOOLSETS=all,bim`; +{fem} FEM mit `all,fem`; "
-                f"+{proc} Beschaffung mit `all,procurement`; +{cam} CAM mit `all,cam`; +{coord} Koordination mit `all,coordination`)",
-                f"alle {default} Tools). Die vollstaendige Toolliste ist ca. 0,5 MB Schema; `core` allein sind {core} Tools",
-                f"{bim} BIM/Arch-Tools zu den {default} hinzu ({default + bim} insgesamt; Praefix `bim_`",
-                f"fuegt {fem} FEM-Tools hinzu ({default + fem} insgesamt; `all,bim,fem` = {self.count('all,bim,fem')})",
-                f"fuegt {proc} Beschaffungs-Tools zu den {default} hinzu ({default + proc} insgesamt; "
-                f"`procurement` allein = {self.count('procurement')} Tools",
-                f"`all,bim,fem,procurement` = {self.count('all,bim,fem,procurement')}",
-                f"fuegt {cam} CAM-Tools hinzu ({default + cam} insgesamt; `cam` allein = {self.count('cam')} Tools",
-                f"`all,bim,fem,procurement,cam` = {self.count(ALL_OPT_INS)}",
-            ],
-        }
-        for readme, snippets in expected.items():
-            text = _read(readme)
-            for snippet in snippets:
-                with self.subTest(readme=readme, snippet=snippet[:70]):
-                    self.assertTrue(snippet in text, f"{readme} lacks: {snippet}")
-
+    def test_hardened_registry_counts_and_documentation(self):
+        self.assertEqual(self.count("all"), 218)
+        self.assertEqual(self.count("all,procurement,coordination"), 225)
+        self.assertNotIn("execute_python", self.names)
+        for disabled in ("bim", "fem", "cam"):
+            self.assertFalse(any(name.startswith(disabled + "_") for name in self.names))
+            with self.assertRaises(ValueError):
+                self.schema.enabled_toolsets("all," + disabled)
+        self.assertIn("HARDENED_SETUP.md", _read("README.md"))
+        self.assertIn("CAM", _read("SECURITY.md"))
     def test_default_toolset_excludes_every_opt_in_prefix(self):
         default_names = [n for n in self.names if self.schema.toolset_of(n) in self.schema.enabled_toolsets("all")]
         for prefix in ("bim_", "fem_", "cam_", "procurement_"):

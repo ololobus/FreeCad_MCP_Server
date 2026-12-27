@@ -14,6 +14,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
@@ -38,12 +39,25 @@ def addon_source() -> Path:
 
 
 def bridge_hash(addon_root: Path) -> dict:
-    """Identical to freecad_ai_bridge.operations._bridge_install_identity: SHA-256 over sorted *.py names and bytes."""
+    """Hash every addon source file, including startup scripts; reject unexpected payloads."""
     root = addon_root / BRIDGE_PACKAGE
+    if addon_root.is_symlink() or root.is_symlink() or not root.is_dir():
+        raise ValueError("Invalid addon directory")
+    for folder, allowed in ((addon_root, {"Init.py", "InitGui.py", BRIDGE_PACKAGE}), (root, None)):
+        for path in folder.iterdir():
+            if path.is_symlink():
+                raise ValueError(f"Unexpected symbolic link: {path.name}")
+            if path.name == "__pycache__" and path.is_dir():
+                continue
+            if (allowed is not None and path.name not in allowed or
+                    allowed is None and (not path.is_file() or path.suffix != ".py")):
+                raise ValueError(f"Unexpected addon payload: {path.name}")
+    files = [addon_root / "Init.py", addon_root / "InitGui.py", *root.glob("*.py")]
+    if not all(path.is_file() and not path.is_symlink() for path in files):
+        raise ValueError("Missing or invalid addon source")
     digest = hashlib.sha256()
-    files = sorted(root.glob("*.py"))
-    for path in files:
-        digest.update(path.name.encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
+    for path in sorted(files):
+        digest.update(path.relative_to(addon_root).as_posix().encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
     return {"package_path": str(root), "file_count": len(files), "sha256": digest.hexdigest()}
 
 
@@ -127,13 +141,20 @@ def install_addon(target: str | None, dry_run: bool, force: bool) -> dict:
         report["warnings"].append(
             f"FreeCAD appears to be running ({', '.join(running)}); close it before updating and restart it afterwards, "
             "otherwise the old addon stays loaded.")
+    if dest.is_symlink():
+        raise SystemExit("Refusing to replace a symbolic link as the addon directory")
     existing = dest.exists()
     old_id = None
     if existing:
         if (dest / BRIDGE_PACKAGE / "__init__.py").is_file():
-            old_id = bridge_hash(dest)
-            report["previous_sha256"] = old_id["sha256"]
-            report["previous_bridge_api_version"] = bridge_api_version(dest)
+            try:
+                old_id = bridge_hash(dest)
+                report["previous_sha256"] = old_id["sha256"]
+                report["previous_bridge_api_version"] = bridge_api_version(dest)
+            except (OSError, ValueError) as error:
+                if not force:
+                    raise SystemExit(f"Invalid installed payload; review before replacing with --force: {error}") from None
+                report["warnings"].append(f"Replacing invalid installed payload: {error}")
         elif not force:
             raise SystemExit(f"{dest} exists but is not a FreeCAD AI Bridge addon; refusing to replace it (use --force).")
     if old_id and old_id["sha256"] == src_id["sha256"] and not force:
@@ -144,26 +165,27 @@ def install_addon(target: str | None, dry_run: bool, force: bool) -> dict:
         return report
 
     dest.parent.mkdir(parents=True, exist_ok=True)
-    staging = dest.parent / (ADDON_DIR_NAME + ".new")
-    backup = dest.parent / (ADDON_DIR_NAME + ".old")
-    for leftover in (staging, backup):
-        if leftover.exists():
-            shutil.rmtree(leftover)
-    shutil.copytree(src, staging, ignore=_ignore)
-    if bridge_hash(staging)["sha256"] != src_id["sha256"]:
-        shutil.rmtree(staging)
-        raise SystemExit("Copy verification failed (hash mismatch); target not modified.")
+    # Use a unique staging area, never delete predictable sibling .new/.old directories.
+    operation_dir = Path(tempfile.mkdtemp(prefix=".freecad-bridge-install-", dir=dest.parent))
+    staging, backup = operation_dir / "new", operation_dir / "old"
     try:
+        shutil.copytree(src, staging, ignore=_ignore)
+        if bridge_hash(staging)["sha256"] != src_id["sha256"]:
+            raise SystemExit("Copy verification failed (hash mismatch); target not modified.")
         if existing:
             dest.rename(backup)
         staging.rename(dest)
-    except OSError as error:
-        if backup.exists() and not dest.exists():
-            backup.rename(dest)
-        if staging.exists():
-            shutil.rmtree(staging, ignore_errors=True)
-        raise SystemExit(f"Install failed, previous addon restored where possible: {error}")
-    shutil.rmtree(backup, ignore_errors=True)
+    except (OSError, ValueError, SystemExit) as error:
+        if backup.exists():
+            if dest.exists():
+                raise SystemExit(f"Install failed; preserve the previous addon at {backup}: {error}") from None
+            try:
+                backup.rename(dest)
+            except OSError as restore_error:
+                raise SystemExit(f"Install failed; previous addon remains at {backup}: {restore_error}") from None
+        shutil.rmtree(operation_dir, ignore_errors=True)
+        raise SystemExit(f"Install failed; previous addon unchanged or restored: {error}") from None
+    shutil.rmtree(operation_dir, ignore_errors=True)
     final = bridge_hash(dest)["sha256"]
     report["installed_sha256"] = final
     report["verified"] = final == src_id["sha256"]
@@ -188,7 +210,7 @@ def doctor(target: str | None, host: str, port: int) -> tuple[dict, int]:
         add("mcp_sdk", "error", "mcp SDK not installed")
     expected = None
     try:
-        text = (Path(__file__).resolve().parent / "app.py").read_text(encoding="utf-8")
+        text = (Path(__file__).resolve().parent / "connection.py").read_text(encoding="utf-8")
         found = re.search(r'^EXPECTED_BRIDGE_API_VERSION\s*=\s*"([^"]+)"', text, re.MULTILINE)
         expected = found.group(1) if found else None
     except OSError:
@@ -201,7 +223,7 @@ def doctor(target: str | None, host: str, port: int) -> tuple[dict, int]:
         api = bridge_api_version(src)
         add("packaged_addon", "ok" if api == expected else "error",
             f"bridge API {api}, sha256 {src_hash[:16]}", sha256=src_hash)
-    except (OSError, FileNotFoundError) as error:
+    except (OSError, ValueError) as error:
         add("packaged_addon", "error", str(error))
 
     try:
@@ -211,11 +233,14 @@ def doctor(target: str | None, host: str, port: int) -> tuple[dict, int]:
         add("installed_addon", "warning", str(error))
     if dest is not None:
         if (dest / BRIDGE_PACKAGE / "__init__.py").is_file():
-            inst = bridge_hash(dest)["sha256"]
-            same = inst == src_hash
-            add("installed_addon", "ok" if same else "error",
-                f"{dest}: sha256 {inst[:16]} ({'matches packaged addon' if same else 'differs; run: freecad-mcp install-addon'})",
-                sha256=inst)
+            try:
+                inst = bridge_hash(dest)["sha256"]
+                same = inst == src_hash
+                add("installed_addon", "ok" if same else "error",
+                    f"{dest}: sha256 {inst[:16]} ({'matches packaged addon' if same else 'differs; run: freecad-mcp install-addon'})",
+                    sha256=inst)
+            except (OSError, ValueError) as error:
+                add("installed_addon", "error", str(error))
         else:
             add("installed_addon", "error", f"not installed at {dest}; run: freecad-mcp install-addon")
 
@@ -224,9 +249,15 @@ def doctor(target: str | None, host: str, port: int) -> tuple[dict, int]:
         "running: " + ", ".join(running) if running else "no FreeCAD process detected (start FreeCAD with the addon to test the bridge)")
 
     from freecad_mcp.connection import FreeCADConnection
-    conn = FreeCADConnection(host=host, port=port, timeout=10)
-    if not conn.connect():
-        add("bridge", "warning", f"no bridge reachable at {conn.url}")
+    try:
+        conn = FreeCADConnection(host=host, port=port, timeout=10)
+        connected = conn.connect()
+    except ValueError as error:
+        add("bridge", "error", str(error))
+        return {"ok": False, "checks": checks}, code
+    if not connected:
+        status = "error" if conn.auth_failed or conn.compatibility_failed else "warning"
+        add("bridge", status, f"no compatible authenticated bridge at {conn.url}")
     else:
         try:
             caps = conn.call_function("freecad_ai_bridge.operations", "get_capabilities")
@@ -257,7 +288,7 @@ def _own_executable() -> str:
 
 def print_config(uvx: bool, command: str | None) -> dict:
     if uvx:
-        entry = {"command": "uvx", "args": ["--from", "freecad-mcp-server", "freecad-mcp"]}
+        raise SystemExit("Unpinned upstream uvx installation is not supported by this hardened fork")
     else:
         exe = command or _own_executable() or shutil.which("freecad-mcp") or ""
         if exe:

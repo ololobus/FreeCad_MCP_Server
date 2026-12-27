@@ -1,13 +1,7 @@
-"""Optional human approval for risky operations (C7d, docs/CI_PLAN.md).
+"""Human confirmation for risky operations (defense against accidents, not access control).
 
-Off by default. FREECAD_MCP_CONFIRM selects the mode when FreeCAD starts (read on every call):
-  off          no dialog (default)
-  destructive  ask before deleting objects, discarding unsaved changes, overwriting existing files and running raw code
-  all          ask before every call that changes a document, plus everything in "destructive"
-An unknown value behaves like "destructive" (fail safe). The dialog runs on the GUI thread, so the GUI executor is blocked
-until the user answers or the timeout (FREECAD_MCP_CONFIRM_TIMEOUT_SECONDS, default 20, always at least 5 s below the GUI
-timeout) expires. Declining raises approval_denied, an unanswered dialog approval_timeout; both leave the model unchanged.
-Not a sandbox and not an access control: it is a safety net for a user who watches FreeCAD.
+Destructive confirmation is enabled by default. Explicit ``off`` is intended only for trusted automation.
+The ``all`` mode also asks before file access, lifecycle changes and document mutations.
 """
 
 import os
@@ -17,14 +11,12 @@ from freecad_ai_bridge.contracts import BridgeError
 
 MODE_ENVIRONMENT = "FREECAD_MCP_CONFIRM"
 TIMEOUT_ENVIRONMENT = "FREECAD_MCP_CONFIRM_TIMEOUT_SECONDS"
-TEST_DECISION_ENVIRONMENT = "FREECAD_TEST_CONFIRM"  # allow|deny without a dialog, for automated gates only
 MODES = ("off", "destructive", "all")
 DESTRUCTIVE_OPERATIONS = [
-    "delete_object / delete_objects",
+    "delete_* / remove_* / edit_varset removal / clear spreadsheet cell / remove expression",
+    "set_grounded(false) / replace container membership / undo / redo",
     "close_document / close_document_safe with discard_changes=true",
-    "save_document / save_document_safe with overwrite=true onto an existing file",
-    "export_* / export_model / export_page / export_ifc / export_gcode / export_bom onto an existing file",
-    "execute_python (developer mode)",
+    "save or export to an existing file",
 ]
 
 _decider = None  # native tests install a callable(description, timeout) -> "allow" | "deny" | "timeout"
@@ -37,7 +29,7 @@ def set_decider(decider):
 
 
 def mode() -> str:
-    value = os.environ.get(MODE_ENVIRONMENT, "").strip().lower() or "off"
+    value = os.environ.get(MODE_ENVIRONMENT, "").strip().lower() or "destructive"
     return value if value in MODES else "destructive"
 
 
@@ -69,21 +61,25 @@ def _existing(path) -> bool:
 
 
 def destructive_reason(module: str, function: str, arguments: dict, document=None):
-    """Return a human-readable reason when this call is destructive, else None."""
-    if function in {"delete_object", "delete_objects"}:
-        names = arguments.get("obj_names") or [arguments.get("obj_name")]
-        return f"Delete object(s) {', '.join(str(name) for name in names)}"
+    """Return a human-readable reason for deletion, history changes and replacement."""
+    if function.startswith(("delete", "remove")) or function in {"undo", "redo", "set_container_members"}:
+        return f"Run '{function}' (may remove or replace data)"
+    if (function == "edit_varset" and arguments.get("remove") or
+            function == "set_grounded" and arguments.get("grounded") is False or
+            function == "set_expression" and arguments.get("expression") is None or
+            function == "set_spreadsheet_alias" and arguments.get("alias") is None or
+            function == "set_spreadsheet_cells" and isinstance(arguments.get("cells"), dict) and None in arguments["cells"].values()):
+        return f"Run '{function}' (removes existing data)"
     if function in {"close_document", "close_document_safe"} and arguments.get("discard_changes") is True:
         return f"Close '{arguments.get('doc_name') or arguments.get('name')}' and discard unsaved changes"
-    if function in {"save_document", "save_document_safe"} and arguments.get("overwrite") is True:
+    if function in {"save_document", "save_document_safe"}:
         target = arguments.get("path") or (document.FileName if document is not None else None)
         if _existing(target):
             return f"Overwrite existing file {target}"
-    if function.startswith("export_") or function == "export_model":
+    if function.startswith("export_"):
         target = arguments.get("path")
-        if arguments.get("overwrite") is True or module == "freecad_ai_bridge.view_ops":
-            if _existing(target):
-                return f"Overwrite existing file {target}"
+        if _existing(target):
+            return f"Overwrite existing file {target}"
     return None
 
 
@@ -97,6 +93,7 @@ def _dialog(description: str, timeout: float) -> str:
     box = QtWidgets.QMessageBox(FreeCADGui.getMainWindow())
     box.setIcon(QtWidgets.QMessageBox.Warning)
     box.setWindowTitle("FreeCAD MCP: approval required")
+    box.setTextFormat(QtCore.Qt.PlainText)
     box.setText(f"An AI assistant wants to:\n\n{description}\n\nAllow? (No after {int(timeout)} s)")
     box.setStandardButtons(QtWidgets.QMessageBox.Yes | QtWidgets.QMessageBox.No)
     box.setDefaultButton(QtWidgets.QMessageBox.No)
@@ -117,11 +114,8 @@ def _dialog(description: str, timeout: float) -> str:
 def require(description: str) -> None:
     """Ask for approval (GUI thread) or raise approval_denied / approval_timeout."""
     timeout = timeout_seconds()
-    forced = os.environ.get(TEST_DECISION_ENVIRONMENT, "").strip().lower()
     if _decider is not None:
         decision = _decider(description, timeout)
-    elif forced in {"allow", "deny"}:
-        decision = forced
     else:
         decision = _dialog(description, timeout)
     if decision == "allow":
@@ -137,7 +131,12 @@ def check(module: str, function: str, arguments: dict, mutates: bool, document=N
     if current == "off":
         return
     reason = destructive_reason(module, function, arguments, document)
-    if reason is None and current == "all" and mutates:
-        reason = f"Run '{function}' (changes the document)"
+    if reason is None and current == "all":
+        from freecad_ai_bridge import locks, workspace
+        key = (module.rsplit(".", 1)[-1], function)
+        file_access = key in workspace.PATH_OPERATIONS or key == ("techdraw_ops", "create_page") or (
+            key == ("part_ops", "make_shapestring") and arguments.get("font_file") is not None)
+        if file_access or mutates or locks.is_write(module, function) or function in {"create_document", "close_document", "close_document_safe"}:
+            reason = f"Run '{function}'" + (f" on file {arguments.get('path')}" if file_access and arguments.get("path") else " (changes data or accesses files)")
     if reason is not None:
         require(reason)

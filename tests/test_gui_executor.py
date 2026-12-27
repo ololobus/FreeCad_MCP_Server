@@ -13,29 +13,25 @@ ADDON_PATH = str(Path(__file__).resolve().parents[1] / "freecad_addon")
 
 
 class GuiExecutorTests(unittest.TestCase):
-    def test_rpc_raw_python_requires_explicit_developer_mode(self):
-        modules = {
-            "FreeCAD": types.SimpleNamespace(),
-            "FreeCADGui": types.ModuleType("FreeCADGui"),
-            "PySide6": types.SimpleNamespace(QtCore=types.SimpleNamespace()),
-        }
+    def setUp(self):
+        # A dedicated temporary project is required by the production policy.
+        import tempfile
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        env = patch.dict("os.environ", {"FREECAD_MCP_WORKSPACE": temp.name, "FREECAD_MCP_CONFIRM": "off"})
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_rpc_raw_python_is_not_exposed(self):
+        modules = {"FreeCAD": types.SimpleNamespace(), "FreeCADGui": types.ModuleType("FreeCADGui"),
+                   "PySide6": types.SimpleNamespace(QtCore=types.SimpleNamespace())}
         with patch.dict(sys.modules, modules), patch.object(sys, "path", [ADDON_PATH, *sys.path]):
             rpc_module = importlib.import_module("freecad_ai_bridge.rpc_server")
             service = rpc_module.FreecadRPCService()
-            with patch.object(rpc_module, "_executor") as executor:
-                for value in (None, "0", "true", "yes"):
-                    environment = {} if value is None else {"FREECAD_MCP_ALLOW_RAW_PYTHON": value}
-                    with self.subTest(value=value), patch.dict("os.environ", environment, clear=True):
-                        response = json.loads(service.execute("result = 42"))
-                        self.assertEqual(response["error_details"]["code"], "raw_python_disabled")
-                        executor.run.assert_not_called()
-                with patch.dict("os.environ", {"FREECAD_MCP_ALLOW_RAW_PYTHON": "1"}, clear=True):
-                    executor.run.return_value = 42
-                    self.assertEqual(json.loads(service.execute("result = 42")), {"result": 42})
-                    executor.run.assert_called_once_with("result = 42")
-                    response = json.loads(service.execute("import subprocess"))
-                    self.assertIn("error", response)
-                    executor.run.assert_called_once()
+            with patch.dict("os.environ", {"FREECAD_MCP_ALLOW_RAW_PYTHON": "1"}):
+                self.assertFalse(hasattr(service, "execute"))
+                response = json.loads(service.execute_function("freecad_ai_bridge.operations", "execute", "{}"))
+                self.assertEqual(response["error_details"]["code"], "rpc_not_allowed")
 
     def test_rpc_version_preserves_patch_release(self):
         modules = {
@@ -72,7 +68,7 @@ class GuiExecutorTests(unittest.TestCase):
             operations._validate_document(document)
 
     def test_foreign_transaction_is_never_adopted(self):
-        document = Mock(Name="Doc", HasPendingTransaction=True)
+        document = Mock(Name="Doc", FileName="", HasPendingTransaction=True)
         freecad = types.SimpleNamespace(ActiveDocument=document, listDocuments=lambda: {"Doc": document})
         modules = {"FreeCAD": freecad, "FreeCADGui": Mock(),
                    "PySide6": types.SimpleNamespace(QtCore=types.SimpleNamespace())}
@@ -92,7 +88,7 @@ class GuiExecutorTests(unittest.TestCase):
                 document.abortTransaction.assert_not_called()
 
     def test_the_active_document_never_replaces_a_missing_name(self):
-        document = Mock(Name="Doc", HasPendingTransaction=False)
+        document = Mock(Name="Doc", FileName="", HasPendingTransaction=False)
         freecad = types.SimpleNamespace(ActiveDocument=document, listDocuments=lambda: {"Doc": document})
         modules = {"FreeCAD": freecad, "FreeCADGui": Mock(), "PySide6": types.SimpleNamespace(QtCore=types.SimpleNamespace())}
         def parameter(name):
@@ -183,7 +179,7 @@ class GuiExecutorTests(unittest.TestCase):
         self.assertEqual(active["value"][1], 18)
 
     def test_contract_reads_preserve_document_state_and_error_identity(self):
-        document = Mock(Name="Doc", Label="Document")
+        document = Mock(Name="Doc", Label="Document", FileName="")
         document.getObject.return_value = None
         freecad = types.SimpleNamespace(
             ActiveDocument=document, GuiUp=True,
@@ -202,14 +198,14 @@ class GuiExecutorTests(unittest.TestCase):
             result = executor._execute_function("freecad_ai_bridge.operations", "get_capabilities", "{}")
             self.assertEqual(result["freecad_version"], ["1", "1", "0", "build"])
             self.assertTrue(result["features"]["atomic_batch"])
-            with patch.dict("os.environ", {}, clear=True):
+            with patch.dict("os.environ", {}):
                 capabilities = executor._execute_function("freecad_ai_bridge.operations", "get_capabilities", "{}")
                 self.assertFalse(capabilities["features"]["raw_python_enabled"])
                 self.assertTrue(capabilities["options"]["normal_mode"]["raw_python_disabled"])
-            with patch.dict("os.environ", {"FREECAD_MCP_ALLOW_RAW_PYTHON": "1"}, clear=True):
+            with patch.dict("os.environ", {"FREECAD_MCP_ALLOW_RAW_PYTHON": "1"}):
                 capabilities = executor._execute_function("freecad_ai_bridge.operations", "get_capabilities", "{}")
-                self.assertTrue(capabilities["features"]["raw_python_enabled"])
-                self.assertFalse(capabilities["options"]["normal_mode"]["raw_python_disabled"])
+                self.assertFalse(capabilities["features"]["raw_python_enabled"])
+                self.assertTrue(capabilities["options"]["normal_mode"]["raw_python_disabled"])
             result = executor._execute_function("freecad_ai_bridge.operations", "resolve_reference", '{"doc_name": "Doc"}')
             self.assertEqual(result["reference"], {"document": "Doc"})
             document.recompute.assert_not_called()
@@ -245,13 +241,13 @@ class GuiExecutorTests(unittest.TestCase):
                 executor = executor_module.GuiExecutor()
                 executor._running = True
                 with self.assertRaisesRegex(TimeoutError, "cancelled before execution"):
-                    executor.run("result = 42", timeout=0)
-                with patch.object(executor, "_execute_code") as execute, patch.object(executor, "_schedule_next"):
+                    executor.run_function("freecad_ai_bridge.operations", "get_capabilities", "{}", timeout=0)
+                with patch.object(executor, "_execute_function") as execute, patch.object(executor, "_schedule_next"):
                     executor._process_queue()
                     execute.assert_not_called()
                 executor.stop()
                 with self.assertRaisesRegex(RuntimeError, "not running"):
-                    executor.run("pass")
+                    executor.run_function("freecad_ai_bridge.operations", "get_capabilities", "{}")
             finally:
                 sys.modules.pop("freecad_ai_bridge.gui_executor", None)
 
@@ -335,32 +331,14 @@ class GuiExecutorTests(unittest.TestCase):
             rpc_module._jobs.clear()
             rpc_module._executor = None
 
-    def test_script_functions_and_comprehensions_share_script_namespace(self):
-        freecad = types.ModuleType("FreeCAD")
-        freecad.ActiveDocument = None
-        freecad.GuiUp = False
-        modules = {
-            "FreeCAD": freecad,
-            "FreeCADGui": types.ModuleType("FreeCADGui"),
-            "PySide6": types.SimpleNamespace(QtCore=types.SimpleNamespace()),
-        }
+    def test_executor_has_no_script_execution_path(self):
+        modules = {"FreeCAD": types.SimpleNamespace(), "FreeCADGui": types.ModuleType("FreeCADGui"),
+                   "PySide6": types.SimpleNamespace(QtCore=types.SimpleNamespace())}
         with patch.dict(sys.modules, modules), patch.object(sys, "path", [ADDON_PATH, *sys.path]):
-            sys.modules.pop("freecad_ai_bridge.gui_executor", None)
             executor_module = importlib.import_module("freecad_ai_bridge.gui_executor")
-            try:
-                executor = executor_module.GuiExecutor()
-                result = executor._execute_code(
-                    "import math\n"
-                    "radius = 3\n"
-                    "def area():\n"
-                    "    return math.pi * radius ** 2\n"
-                    "result = [area() for index in range(2)]\n"
-                )
-                self.assertEqual(result, [28.274333882308138] * 2)
-                self.assertIsNone(executor._execute_code("pass"))
-                self.assertEqual(executor._execute_code("__result__ = 42"), 42)
-            finally:
-                sys.modules.pop("freecad_ai_bridge.gui_executor", None)
+            executor = executor_module.GuiExecutor()
+            self.assertFalse(hasattr(executor, "run"))
+            self.assertFalse(hasattr(executor, "_execute_code"))
 
 
 if __name__ == "__main__":

@@ -10,9 +10,9 @@ import xmlrpc.client
 from typing import Annotated, Any, Literal
 from mcp.server.mcpserver import Image
 from pydantic import BaseModel, ConfigDict, Field
-from freecad_mcp.connection import AUTH_HINT, FreeCADConnection, FreeCADRemoteError, bearer_header, default_endpoint
+from freecad_mcp.connection import AUTH_HINT, FreeCADConnection, FreeCADRemoteError, bearer_header, configured_endpoint
 from freecad_mcp.contracts import CONTRACT_VERSION, ContractError, ContractResponse, contract_failure, success
-from freecad_mcp.schema import enabled_toolsets, toolsets_report
+from freecad_mcp.schema import toolsets_report
 from freecad_mcp import app
 from freecad_mcp.app import (
     AngularTolerance,
@@ -31,10 +31,10 @@ from freecad_mcp.app import (
     _package_version,
     mcp,
 )
-from freecad_mcp.tools import assembly, bim, cam, draft, exchange, fem, mesh, part, partdesign, sketcher, techdraw  # noqa: F401  (importing registers the tools)
+from freecad_mcp.tools import assembly, draft, exchange, mesh, part, partdesign, sketcher, techdraw  # noqa: F401  (importing registers the tools)
 
 # Tools and argument types live in app.py and tools/*.py; this module stays the one place to reach all of them by name.
-for _module in (app, assembly, bim, cam, draft, exchange, fem, mesh, part, partdesign, sketcher, techdraw):
+for _module in (app, assembly, draft, exchange, mesh, part, partdesign, sketcher, techdraw):
     for _name, _value in vars(_module).items():
         if not _name.startswith("__"):
             globals().setdefault(_name, _value)
@@ -48,11 +48,6 @@ _BATCH_OPERATIONS = ("part_box", "part_cylinder", "part_sphere", "part_cone", "p
                      "partdesign_linear_pattern", "partdesign_polar_pattern", "partdesign_mirrored",
                      "partdesign_multi_transform", "partdesign_loft", "partdesign_subtractive_loft",
                      "partdesign_fillet", "partdesign_chamfer")
-if "bim" in enabled_toolsets():  # opt-in toolset: BIM steps appear in the batch schema only when enabled
-    _BATCH_OPERATIONS += ("bim_create_structure", "bim_create_wall", "bim_set_containment", "bim_create_structure_element",
-                          "bim_create_opening", "bim_set_hosting", "bim_create_roof", "bim_create_stairs", "bim_create_axes", "bim_edit_element", "bim_set_ifc", "bim_set_material",
-                          "bim_create_axis_system", "bim_create_grid", "bim_create_element", "bim_create_specialist",
-                          "bim_create_space", "bim_create_schedule", "bim_create_section_plane", "bim_create_section_view")
 
 
 class BatchStep(BaseModel):
@@ -210,15 +205,16 @@ def connect(host: str = "127.0.0.1", port: int = 9875) -> ContractResponse:
     Must be called before using any other tools. FreeCAD must be running
     with the FreecadAIBridge addon loaded. A failed connection is transport_error.
     """
-    if host == "127.0.0.1" and port == 9875:  # untouched defaults follow FREECAD_MCP_HOST / FREECAD_MCP_PORT
-        host, port = default_endpoint()
     try:
+        host, port = configured_endpoint(host, port)
         bearer_header()  # validate FREECAD_MCP_TOKEN (A3) before connecting; the message never shows the value
     except ValueError as error:
         return contract_failure(ConnectionError(f"Failed to connect to FreeCAD at {host}:{port}: {error}"))
     app._conn = FreeCADConnection(host=host, port=port)
     if app._conn.connect():
         return success({"freecad_version": app._conn.get_version(), "host": host, "port": port})
+    elif app._conn.compatibility_failed:
+        return contract_failure(ConnectionError("The peer is not the expected hardened FreeCAD bridge; update both components together"))
     elif app._conn.auth_failed:
         return contract_failure(ConnectionError(f"Failed to connect to FreeCAD at {host}:{port}: {AUTH_HINT}."))
     else:
@@ -1144,19 +1140,6 @@ def redo(doc_name: InternalName) -> ContractResponse:
 
 
 @mcp.tool()
-def execute_python(code: str) -> ContractResponse:
-    """Execute arbitrary Python code in FreeCAD (for operations not covered by other tools).
-
-    The code runs in FreeCAD's Python environment with access to all modules.
-    Set a variable named 'result' to return data.
-
-    Example: "import Part; result = Part.makeBox(10,10,10).Volume"
-    """
-    result = app._conn.execute(code)
-    return success({"result": result})
-
-
-@mcp.tool()
 def export_obj(doc_name: InternalName, path: str, obj_names: list = None) -> ContractResponse:
     """Export selected objects, or visible final objects, as a Wavefront OBJ mesh."""
     return success(_call("freecad_ai_bridge.view_ops", "export_obj",
@@ -1284,11 +1267,12 @@ def errors_resource() -> str:
 def toolsets_resource() -> str:
     """Toolset names, which are enabled in this server process and which are opt-in."""
     return json.dumps({**toolsets_report(),
-                       "hint": "Set FREECAD_MCP_TOOLSETS (for example basic, or all,bim,fem,cam) before starting the MCP server."})
+                       "hint": "Set FREECAD_MCP_TOOLSETS (for example basic, or all,coordination) before starting the MCP server."})
 
 
 def main():
     """Run the MCP server."""
+    bearer_header()  # no MCP service without an explicit valid secret
     mcp.run()
 
 

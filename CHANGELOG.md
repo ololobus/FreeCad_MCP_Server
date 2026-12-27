@@ -9,6 +9,13 @@ Ausfuehrliche Laufdaten: [memory.md](memory.md); Vertraege: [docs/CONTRACTS.md](
 Kategorien: **Neu** (Tools/Optionen), **Geaendert** (Vertrag/Verhalten, Migrationen
 markiert), **Behoben** (Fehler mit Ursache), **Tests**, **Doku**.
 
+## 2026-12-27 — initial security-hardening fork implementation (unreleased)
+
+- **Migration:** mandatory explicit startup, shared secret, IPv4 loopback endpoint and dedicated project root. Host/addon handshake uses a distinct hardened bridge version. Raw Python, CAM, BIM and FEM no longer exposed; destructive approval is on by default.
+- **Security:** bounded HTTP and exact RPC dispatch; project path constraints and overwrite checking; atomic non-clobber legacy exports; startup script integrity and unique installer staging; pinned dependency audit CI workflow. See SECURITY.md and docs/HARDENED_SETUP.md.
+- **Tests:** 17 new security regressions passed. Full host discovery reported 118 tests, 8 missing-dependency errors, 12 skips, no assertion failures. All 100 Python sources parsed. Full SDK, native FreeCAD, dependency audit and Ruff remain open. No release or installation.
+
+
 ## 2026-12-27 - capture_view: Schnitt, freier Blickwinkel, Zeichnungsblatt (noch nicht veroeffentlicht)
 
 - **Neu:** `capture_view` mit `direction` (freie Blickrichtung), `section` (Schnitt an einer Achsebene, Schnittflaechen orange), `objects` (nur diese

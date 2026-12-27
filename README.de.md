@@ -1,5 +1,7 @@
 # FreeCAD MCP Server
 
+> **Historical upstream documentation.** The security and installation instructions here are superseded by the [hardened setup guide](docs/HARDENED_SETUP.md). Raw Python, unauthenticated RPC and BIM/FEM/CAM opt-ins are not supported in this fork.
+
 <p align="center">
   <a href="https://x.com/JakobThiessen"><img src="https://img.shields.io/badge/X-Follow-000000?style=for-the-badge&logo=x&logoColor=white" alt="X"></a>
   <a href="https://www.linkedin.com/in/jakob-thie%C3%9Fen-06369038a"><img src="https://img.shields.io/badge/LinkedIn-Profile-blue?style=for-the-badge" alt="LinkedIn"></a>

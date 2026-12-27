@@ -13,7 +13,8 @@ import time
 import unittest
 from xmlrpc.server import SimpleXMLRPCRequestHandler, SimpleXMLRPCServer
 
-from freecad_mcp.connection import FreeCADConnection, FreeCADRemoteError
+from freecad_mcp.connection import EXPECTED_BRIDGE_API_VERSION, FreeCADConnection, FreeCADRemoteError
+from unittest.mock import patch
 
 _local = threading.local()
 
@@ -43,6 +44,7 @@ class FakeBridge:
         self.server = _Server(("127.0.0.1", port), requestHandler=_Handler, logRequests=False, allow_none=True)
         self.port = self.server.server_address[1]
         self.server.register_function(lambda: "pong", "ping")
+        self.server.register_function(lambda: EXPECTED_BRIDGE_API_VERSION, "get_bridge_api_version")
         self.server.register_function(lambda: "1.1.4", "get_version")
         self.server.register_function(self._execute_function, "execute_function")
         self.thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True)
@@ -75,7 +77,13 @@ class FakeBridge:
 
 class ConnectionRobustnessTests(unittest.TestCase):
     def setUp(self):
-        self.bridge = FakeBridge()
+        env = patch.dict("os.environ", {"FREECAD_MCP_TOKEN": "a" * 40})
+        env.start()
+        self.addCleanup(env.stop)
+        try:
+            self.bridge = FakeBridge()
+        except PermissionError:
+            self.skipTest("Local socket binding is unavailable in this environment")
         self.addCleanup(self._stop_bridge)
         self.conn = FreeCADConnection(port=self.bridge.port, timeout=0.6)
 

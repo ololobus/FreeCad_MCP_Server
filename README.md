@@ -1,4 +1,11 @@
-# FreeCAD MCP Server
+# FreeCAD MCP Server — security-hardening fork
+
+> **Experimental, not approved for use yet.** This fork changes the bridge security contract.
+> Start with [the hardened setup and limitations](docs/HARDENED_SETUP.md), not the upstream
+> installation instructions below. The upstream feature counts, legacy examples, release history
+> and optional workbench documentation are retained for reference only. They do not describe the
+> supported security contract of this branch. Host and addon must both be from the reviewed fork.
+> See [the security plan](docs/SECURITY_HARDENING.md) and [security policy](SECURITY.md).
 
 <p align="center">
   <a href="https://x.com/JakobThiessen"><img src="https://img.shields.io/badge/X-Follow-000000?style=for-the-badge&logo=x&logoColor=white" alt="X"></a>
@@ -108,27 +115,12 @@ freecad-mcp doctor
 
 ## Normal operation
 
-Free Python execution is blocked by default, including direct RPC
-`execute` calls. `execute_python` remains registered as a compatible tool name,
-but is not a CAD escape hatch. Structured tools run through the GUI queue and
-the module/function allowlist. Loopback is not authentication or a sandbox;
-use only trusted local clients and documents.
+The hardened bridge is disabled unless explicitly enabled, accepts only authenticated
+XML-RPC on a numeric IPv4 loopback endpoint, restricts supported file paths to one
+configured project directory, and never exposes raw Python execution. CAM, BIM and FEM
+are not available, including as opt-ins. Use the same reviewed commit for the host and
+addon. See [the hardened setup](docs/HARDENED_SETUP.md) for the actual launch instructions.
 
-Developer mode requires exactly `FREECAD_MCP_ALLOW_RAW_PYTHON=1` before the
-FreeCAD bridge starts; missing, `0` or `true` do not enable it.
-This is free code execution with process privileges, not a sandbox. For normal
-operation remove the variable or set `0` and check `get_capabilities`:
-`features.raw_python_enabled=false`, `options.normal_mode.raw_python_disabled=true`.
-Do not restart an existing user session without asking.
-
-Update the addon and host package together and only with consent, then start
-a new MCP process and check capabilities as well as loaded paths/hashes:
-`get_capabilities` returns `bridge_install` (path, SHA-256 of the loaded addon) and
-`compatibility` (`match`/`mismatch` with a warning if host and addon have different bridge versions).
-The cycle (wheel + addon copy in a TEMP mod folder, native autostart, update, rollback, MCP restart,
-timeout, GUI process loss) is reproducible with `.venv\Scripts\python.exe -B tests\stage12c_operations.py` (TEMP only,
-own GUI processes). No automatic installation. Update: close FreeCAD, replace the addon folder
-(delete the old copy, copy the new one), update the host with `pip install --upgrade`, restart FreeCAD and the MCP client.
 ### Letting the assistant check its work
 
 `capture_view` returns pictures the assistant can look at: any viewing direction, a section with coloured cut faces (`section`), single objects
@@ -201,7 +193,9 @@ FreeCAD Addon (Workbench)            ← freecad_addon/
 FreeCAD GUI (Live Updates!)
 ```
 
-## Installation
+## Installation — historical upstream instructions (do not use for this fork)
+
+For the hardened fork, follow [HARDENED_SETUP.md](docs/HARDENED_SETUP.md) exclusively. The following installation commands are retained to document the upstream release.
 
 ### Quick install (no repository clone)
 
@@ -570,27 +564,12 @@ write/batch/job refused, owner and unclaimed documents writable, release, expiry
 
 ## Security
 
-- The RPC server enforces a local loopback address and has no authentication. Allow only trusted local clients; do not forward the port.
-- **Optional bridge token (`FREECAD_MCP_TOKEN`):** set the same value (16..512 printable characters, no spaces; e.g. `python -c "import secrets; print(secrets.token_urlsafe(24))"`)
-  in the environment of FreeCAD **and** of every MCP server (e.g. the `env` block of the client configuration). The bridge then answers every request without
-  `Authorization: Bearer <token>` with HTTP 401 before anything is processed (constant-time comparison), `connect` explains the cause, and the token is never written to
-  logs, errors or tool results (`get_capabilities` only reports `authentication.token_required`). Unset = unchanged default (no authentication); a set but malformed token
-  stops the bridge start and the MCP server with a clear message instead of silently running open. This keeps other local processes and web pages from using the
-  port; it is **not** encryption (plain HTTP on loopback) and not protection against a malicious process of the same user, which can read the environment.
-  Checked by `tests/stagea3_token.py` and `tests/test_auth.py`.
-- Function calls are restricted to public operations defined in the addon. Foreign modules and private helper functions are blocked.
-- `execute_python` and the XML-RPC path `execute` are blocked by default
-  (`raw_python_disabled`). Only for trusted developers:
-  set `FREECAD_MCP_ALLOW_RAW_PYTHON=1` before starting FreeCAD.
-  The tool remains registered for API compatibility. The text filter in
-  developer mode is **not a sandbox**; code runs with FreeCAD's privileges.
-- Opening, saving and exporting may read or overwrite local files. Check paths before calling.
-- Optional approval dialogs (off by default): set `FREECAD_MCP_CONFIRM=destructive` before starting FreeCAD to be asked
-  in FreeCAD before objects are deleted, unsaved changes are discarded, existing files are overwritten or developer-mode
-  code runs; `all` asks before every call that changes a document. Declining returns `approval_denied`, no answer within
-  `FREECAD_MCP_CONFIRM_TIMEOUT_SECONDS` (default 20 s, kept below the GUI timeout) returns `approval_timeout`; the model stays
-  unchanged. The dialog blocks FreeCAD's GUI executor until answered. This is a safety net for a user who watches
-  FreeCAD, not access control; `get_capabilities` reports it under `approval`.
+The security contract of this fork is specified in [SECURITY.md](SECURITY.md).
+The listener is disabled by default; a token and project directory are mandatory.
+Destructive actions require GUI confirmation by default. Local path checks and the
+explicit RPC allowlist are defense in depth, **not an OS sandbox**. Do not open
+untrusted CAD inputs, mix unrelated documents, forward the port or install upstream
+packages in place of this fork. Review the [migration and validation guide](docs/HARDENED_SETUP.md).
 
 ## Known limitations
 

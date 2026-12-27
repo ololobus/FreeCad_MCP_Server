@@ -62,6 +62,25 @@ class CliTests(unittest.TestCase):
         run_cli("install-addon", "--target", str(foreign), "--force")
         self.assertTrue((foreign / "freecad_ai_bridge" / "__init__.py").is_file())
 
+    def test_install_does_not_remove_existing_staging_named_directories(self):
+        for suffix in (".new", ".old"):
+            folder = self.mod / (cli.ADDON_DIR_NAME + suffix)
+            folder.mkdir(parents=True)
+            (folder / "keep.txt").write_text("keep", encoding="utf-8")
+        run_cli("install-addon", "--target", str(self.mod))
+        for suffix in (".new", ".old"):
+            self.assertEqual((self.mod / (cli.ADDON_DIR_NAME + suffix) / "keep.txt").read_text(), "keep")
+
+    def test_install_rejects_symbolic_link_destination(self):
+        self.mod.mkdir()
+        target = Path(self.tmp.name) / "outside"
+        target.mkdir()
+        (target / "keep.txt").write_text("keep")
+        (self.mod / cli.ADDON_DIR_NAME).symlink_to(target, target_is_directory=True)
+        with self.assertRaises(SystemExit):
+            run_cli("install-addon", "--target", str(self.mod), "--force")
+        self.assertEqual((target / "keep.txt").read_text(), "keep")
+
     def test_running_freecad_warns(self):
         with patch.object(cli, "freecad_running", return_value=["FreeCAD.exe"]):
             _, out, err = run_cli("install-addon", "--target", str(self.mod), "--dry-run")
@@ -69,12 +88,15 @@ class CliTests(unittest.TestCase):
         self.assertTrue(json.loads(out)["warnings"])
 
     def test_bridge_api_matches_host_expectation(self):
-        from freecad_mcp import server
-        self.assertEqual(cli.bridge_api_version(cli.addon_source()), server.EXPECTED_BRIDGE_API_VERSION)
+        from freecad_mcp.connection import EXPECTED_BRIDGE_API_VERSION
+        self.assertEqual(cli.bridge_api_version(cli.addon_source()), EXPECTED_BRIDGE_API_VERSION)
 
     def test_doctor_without_bridge(self):
         run_cli("install-addon", "--target", str(self.mod))
-        code, out, _ = run_cli("doctor", "--target", str(self.mod), "--port", "9", "--json")
+        with patch.dict(cli.os.environ, {"FREECAD_MCP_TOKEN": "a" * 40}), \
+                patch("importlib.metadata.version", return_value="2.3.0"), \
+                patch("freecad_mcp.connection.FreeCADConnection.connect", return_value=False):
+            code, out, _ = run_cli("doctor", "--target", str(self.mod), "--port", "9", "--json")
         self.assertEqual(code, 0, out)
         checks = {c["check"]: c for c in json.loads(out)["checks"]}
         self.assertEqual(checks["installed_addon"]["status"], "ok")
@@ -87,9 +109,8 @@ class CliTests(unittest.TestCase):
         self.assertEqual(run_cli("doctor", "--target", str(self.mod), "--port", "9", "--json")[0], 1)
 
     def test_print_config(self):
-        _, out, _ = run_cli("print-config", "--uvx")
-        entry = json.loads(out)["mcpServers"]["freecad"]
-        self.assertEqual(entry, {"command": "uvx", "args": ["--from", "freecad-mcp-server", "freecad-mcp"]})
+        with self.assertRaises(SystemExit):
+            run_cli("print-config", "--uvx")
         _, out, _ = run_cli("print-config", "--exe", "/opt/x/freecad-mcp")
         self.assertEqual(json.loads(out)["mcpServers"]["freecad"], {"command": "/opt/x/freecad-mcp", "args": []})
 

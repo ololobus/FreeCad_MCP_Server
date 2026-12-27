@@ -3,6 +3,15 @@
 Zuletzt aktualisiert: 2026-11-22 (Release 1.1.2 vorbereitet, Linux getestet; W4 offen).
 Plan und Arbeitsregeln: [AGENTS.md](AGENTS.md). Bisheriger Audit: [docs/AUDIT.md](docs/AUDIT.md).
 
+## Security-hardening fork (2026-12-27, feature/security-hardening)
+
+- Base: upstream a30e279; plan committed as 9b8ae9e in docs/SECURITY_HARDENING.md.
+- Initial implementation: explicit startup, mandatory shared token, configured numeric IPv4 loopback, bounded HTTP reads, explicit RPC methods and operation allowlist, removal of raw-Python RPC/MCP, disabled BIM/FEM/CAM registrations and runtime probes, workspace file policy and non-clobber legacy exports, default destructive approval, API handshake, install source identity including startup scripts, safer installer staging, audit workflow, and dedicated setup/security documentation.
+- Verification on macOS, Python 3.12.11: 17/17 dedicated security tests pass (including mocked production HTTP handler), 118 tests reported by full host discovery; 8 errors due to missing mcp/pydantic, 12 skips (local socket bind unavailable and Linux-only launcher cases), no assertion failures. All 100 Python files parsed using ast.parse; git diff --check clean. The full suite is NOT green; SDK-dependent changes remain unverified. No dependency audit, Ruff, real authenticated socket, GUI approval or isolated native FreeCAD smoke result. The new tests/hardened_smoke.py is prepared but not executed.
+- Next: install audited locked runtime wheels in a disposable environment, run pip-audit and complete host/runtimes tests, adjust any remaining historical gates, then run isolated native smoke and interactive approval tests. Do not install the addon into the normal profile, connect it to an assistant, or release yet. No push or live FreeCAD restart performed.
+- Scope boundary: trusted source/dependencies and CAD input only; path checks and shared token are not OS sandboxing or cryptographic server identity. Native parsing, recomputation and same-user compromise remain outside the protection.
+
+
 ## Release-Pruefung c06b9e7 (2026-12-27, Windows)
 
 - `release_check.py` mit 1.1.4 und 26.3.0: 39 PASS, 0 FAIL, 1 SKIP (Ruff nicht in der venv, separat ohne Befund). Stage 12 je 66/66, native je 140, Smoke je 9/9.

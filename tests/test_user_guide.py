@@ -30,7 +30,8 @@ class UserGuideTests(unittest.TestCase):
 
     def test_environment_variables_exist_in_the_code(self):
         source = source_text()
-        for name in sorted(set(re.findall(r"FREECAD_MCP_[A-Z_]+", GUIDE))):
+        hardened = (ROOT / "docs" / "HARDENED_SETUP.md").read_text(encoding="utf-8")
+        for name in sorted(set(re.findall(r"FREECAD_MCP_[A-Z_]+", hardened))):
             self.assertIn(name, source, f"{name} is documented but not used in src/ or freecad_addon/")
 
     def test_tool_names_exist(self):

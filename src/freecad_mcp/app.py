@@ -4,7 +4,7 @@ import xmlrpc.client
 from importlib.metadata import PackageNotFoundError, version
 from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
-from freecad_mcp.connection import FreeCADConnection, FreeCADRemoteError
+from freecad_mcp.connection import FreeCADConnection, FreeCADRemoteError, EXPECTED_BRIDGE_API_VERSION  # noqa: F401
 from freecad_mcp.contracts import ContractResponse, contract_failure, success
 from freecad_mcp.schema import SchemaMCP, reduced_toolsets_notice
 
