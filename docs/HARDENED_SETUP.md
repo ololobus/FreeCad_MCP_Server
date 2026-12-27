@@ -26,6 +26,9 @@ requires confirmation). Legacy mesh and STEP exporters do not replace existing f
 
 Use a reviewed, fixed Git commit, not a mutable remote branch or the upstream PyPI package.
 Inspect `requirements.lock`; audit packages for known vulnerabilities before installing.
+The host requires Python 3.11 or later for the patched HTTPX2 dependency.
+See [security validation](SECURITY_VALIDATION.md) for the diagnostic test results
+and the still-unverified exact lockfile.
 With a trusted Python 3.12 and uv, from this fork's root:
 
 ```sh
@@ -47,7 +50,9 @@ First check the actual FreeCAD executable location and available arguments with
 `/Applications/FreeCAD.app/Contents/MacOS/FreeCAD --help` (case may vary).
 Use a distinct profile and project root; do not restart an existing session without consent.
 For a dedicated test instance prefer the [smoke harness](../tests/hardened_smoke.py), which
-generates a temporary project and random token and starts only its own process.
+generates a temporary project, home, profile, and random token, verifies FreeCAD's
+reported profile paths before launching, and starts only its own process.
+Prefer FreeCAD 26.3.0 for further testing. Profile isolation is not a sandbox.
 
 For eventual interactive use, load the reviewed addon using an explicit module path or
 install it only to the dedicated profile's Mod directory using:
@@ -82,10 +87,12 @@ on disk, not a tamperproof measurement of code already loaded into memory.
 ```sh
 PYTHONPATH=src:freecad_addon .venv/bin/python -B -m unittest discover -s tests -p test_security_hardening.py -v
 PYTHONPATH=src:freecad_addon .venv/bin/python -B -m unittest discover -s tests -p 'test_*.py' -v
+.venv/bin/python -B tests/hardened_native_console.py --freecadcmd /Applications/FreeCAD.app/Contents/Resources/bin/freecadcmd
 .venv/bin/python -B tests/hardened_smoke.py --freecad /Applications/FreeCAD.app/Contents/MacOS/FreeCAD
 ```
 
-The native smoke and remaining upstream test migration are release blockers.
+The GUI smoke, approval checks, exact dependency audit, and remaining upstream test
+migration are release blockers. The native console gate does not exercise RPC or GUI.
 The dependency audit detects known vulnerabilities, not deliberate malicious behavior.
 Use only files you trust and a dedicated FreeCAD instance; see [SECURITY.md](../SECURITY.md)
 for residual risks and stronger isolation options.

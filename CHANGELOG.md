@@ -9,6 +9,14 @@ Ausfuehrliche Laufdaten: [memory.md](memory.md); Vertraege: [docs/CONTRACTS.md](
 Kategorien: **Neu** (Tools/Optionen), **Geaendert** (Vertrag/Verhalten, Migrationen
 markiert), **Behoben** (Fehler mit Ursache), **Tests**, **Doku**.
 
+## 2026-12-27 — dependency security update and isolated native validation (unreleased)
+
+- **Migration:** host Python 3.11+; HTTPX2/HTTPCore2 2.18.2 fixes known vulnerable pins (GHSA-wwwj-544w-g5v6). Targeted lock update with PyPI-checked hashes; full regeneration and exact installation still open.
+- **Fixed:** stale duplicate host Bridge API constant; outdated test expectations. Explicit MCP stdio transport. Native test harness checks eight disposable FreeCAD profile paths before launching.
+- **Tests:** diagnostic Python 3.14.4/MCP 2.3.0 (six transitive pin differences): 202 tests reported, OK (12 skips); real MCP stdio registry (225 tools), 36-package consistency check, 1,626 RECORD hash entries. Native FreeCAD 26.3.0 console passed sketch, revolute joint, export, round trip and negative policy checks. Full dependency audit, GUI/RPC, approval, Ruff, exact-lock and historical regression gates remain open; see [SECURITY_VALIDATION.md](docs/SECURITY_VALIDATION.md).
+- **Open:** installed FreeCAD signature verification is inconclusive in the sandbox (system signing control checks also fail); repeat outside the sandbox.
+- **CI:** host push tests on feature branch; on-demand hardened FreeCAD 26.3.0 Windows smoke prepared, not run remotely.
+
 ## 2026-12-27 — initial security-hardening fork implementation (unreleased)
 
 - **Migration:** mandatory explicit startup, shared secret, IPv4 loopback endpoint and dedicated project root. Host/addon handshake uses a distinct hardened bridge version. Raw Python, CAM, BIM and FEM no longer exposed; destructive approval is on by default.

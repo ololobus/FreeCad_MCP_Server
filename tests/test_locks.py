@@ -172,9 +172,10 @@ class AgentIdentityTests(unittest.TestCase):
             def putheader(self, key, value):
                 sent.append((key, value))
 
-        with mock.patch.dict(os.environ, {"FREECAD_MCP_AGENT_ID": "writer"}):
+        with mock.patch.dict(os.environ, {"FREECAD_MCP_AGENT_ID": "writer", "FREECAD_MCP_TOKEN": "a" * 40}):
             connection._TimeoutTransport(5).send_headers(Fake(), [])
         self.assertIn((locks.AGENT_HEADER, "writer"), sent)
+        self.assertIn(("Authorization", "Bearer " + "a" * 40), sent)
 
 
 class ToolsetTests(unittest.TestCase):

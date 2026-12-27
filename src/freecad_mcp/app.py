@@ -27,9 +27,6 @@ def _package_version(package: str) -> str:
     except PackageNotFoundError:
         return "unknown"
 
-# Bridge API version this host package was released with (must equal contracts.BRIDGE_API_VERSION)
-EXPECTED_BRIDGE_API_VERSION = "1.0.0"
-
 # Initialize MCP server
 mcp = SchemaMCP("FreeCAD AI Server", version=_package_version("freecad-mcp-server"),
                 instructions=reduced_toolsets_notice())

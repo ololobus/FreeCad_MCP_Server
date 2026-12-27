@@ -1,7 +1,7 @@
 """Host tests: versions, tool counts and documentation must agree (CI plan stage C2, docs/CI_PLAN.md).
 
 No FreeCAD needed. The numbers in the READMEs are checked against the real tool registry, so a new tool or
-a version bump cannot leave stale text behind. (Python 3.10 has no tomllib, so pyproject is read with a regex.)
+a version bump cannot leave stale text behind.
 """
 
 import json
@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -42,12 +43,26 @@ class VersionConsistencyTests(unittest.TestCase):
 
     def test_bridge_api_version_is_identical_in_host_addon_and_readmes(self):
         from freecad_mcp.connection import EXPECTED_BRIDGE_API_VERSION
+        from freecad_mcp.app import EXPECTED_BRIDGE_API_VERSION as APP_BRIDGE_API_VERSION
+        self.assertEqual(APP_BRIDGE_API_VERSION, EXPECTED_BRIDGE_API_VERSION)
         contracts = _read("freecad_addon/freecad_ai_bridge/contracts.py")
         addon = re.search(r'^BRIDGE_API_VERSION\s*=\s*"([^"]+)"', contracts, re.MULTILINE).group(1)
         self.assertEqual(EXPECTED_BRIDGE_API_VERSION, addon)
         self.assertIn("hardened", addon)
         self.assertIn("HARDENED_SETUP.md", _read("README.md"))
         self.assertIn("HARDENED_SETUP.md", _read("README.de.md"))
+
+
+class DependencyPolicyTests(unittest.TestCase):
+    def test_security_floor_and_lock_for_httpx2(self):
+        project = tomllib.loads(_read("pyproject.toml"))["project"]
+        self.assertEqual(project["requires-python"], ">=3.11")
+        self.assertIn("httpx2>=2.18.2,<3", project["dependencies"])
+        lock = _read("requirements.lock")
+        for package in ("httpx2", "httpcore2"):
+            pins = re.findall(rf"(?m)^{package}==([0-9.]+)", lock)
+            self.assertEqual(pins, ["2.18.2"])
+        self.assertNotIn("python_full_version < '3.11'", lock)
 
 
 class PackagingTests(unittest.TestCase):

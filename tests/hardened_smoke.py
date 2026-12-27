@@ -16,6 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from freecad_process import start, stop
+from isolated_freecad import prepare
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -25,25 +26,20 @@ from freecad_mcp import cli, connection  # noqa: E402
 def run(executable):
     with tempfile.TemporaryDirectory(prefix="freecad-hardened-") as directory:
         root = Path(directory).resolve()
-        project, profile = root / "project", root / "profile"
-        project.mkdir()
-        profile.mkdir()
+        command, env, project = prepare(executable, root)
         with socket.socket() as reservation:
             reservation.bind(("127.0.0.1", 0))
             port = reservation.getsockname()[1]
         token = secrets.token_urlsafe(32)
-        env = {**os.environ, "FREECAD_MCP_ENABLE": "1", "FREECAD_MCP_TOKEN": token,
-               "FREECAD_MCP_WORKSPACE": str(project), "FREECAD_MCP_HOST": "127.0.0.1",
-               "FREECAD_MCP_PORT": str(port), "FREECAD_MCP_CONFIRM": "off",
-               "FREECAD_USER_DATA": str(profile), "PYTHONDONTWRITEBYTECODE": "1"}
+        env.update(FREECAD_MCP_ENABLE="1", FREECAD_MCP_TOKEN=token,
+                   FREECAD_MCP_HOST="127.0.0.1", FREECAD_MCP_PORT=str(port))
         # "off" is explicitly selected in this isolated disposable test only.
         # The real GUI approval behavior must also be tested interactively.
         addon = cli.addon_source()
         expected_hash = cli.bridge_hash(addon)["sha256"]
-        command = [str(executable), "-u", str(profile / "user.cfg"), "-s", str(profile / "system.cfg"),
-                   "-M", str(addon)]
+        command += ["-M", str(addon)]
         with (root / "freecad.log").open("w") as log, patch.dict(os.environ, env):
-            process = start(command, env=env, stdout=log, stderr=log)
+            process = start(command, env=env, cwd=root, stdout=log, stderr=log)
             try:
                 client = connection.FreeCADConnection(port=port, timeout=5)
                 deadline = time.monotonic() + 90

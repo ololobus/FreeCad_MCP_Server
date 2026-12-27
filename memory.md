@@ -12,6 +12,15 @@ Plan und Arbeitsregeln: [AGENTS.md](AGENTS.md). Bisheriger Audit: [docs/AUDIT.md
 - Scope boundary: trusted source/dependencies and CAD input only; path checks and shared token are not OS sandboxing or cryptographic server identity. Native parsing, recomputation and same-user compromise remain outside the protection.
 
 
+### Follow-up validation (2026-12-27)
+
+- Manual advisory review identified GHSA-wwwj-544w-g5v6 in the original lock. Updated HTTPX2 and HTTPCore2 to 2.18.2 with PyPI-checked hashes; host Python minimum 3.11. The lock was updated narrowly, not fully regenerated; exact binary-only offline install resolved 36 packages but failed at missing cached cryptography 50.0.2.
+- Diagnostic environment (Python 3.14.4, MCP 2.3.0, HTTPX2/HTTPCore2 2.18.2, six other transitive version differences): final host discovery **Ran 202 tests, OK (skipped=12)** in 7.791 s. Actual SDK stdio initialization/tool discovery passed (225 tools). uv pip check passed (36 packages), 1,626 hashed RECORD entries verified. Fixed duplicate stale Bridge API version in app.py and migrated old test expectations.
+- Native FreeCAD 26.3.0 macOS console gate passed with real dispatcher: sketch, two boxes, grounded revolute assembly (1 DOF, solver code 0), STL, native FCStd save and dispatcher reopen, forbidden operation/file policy checks. GUI-only save/close success not tested. Added eight-path temporary profile preflight after observing that FREECAD_USER_DATA alone leaves real home/cache/config paths. The actual GUI bridge and confirmation gates remain unexecuted (sandbox denies loopback bind).
+- macOS signing check inconclusive: installed FreeCAD fails signature verification, but the sandbox also fails trust checks for system binaries and Gatekeeper returns an internal error. Repeat in normal Terminal before use; no modification to application. All 110 Python sources parsed, git diff --check passed.
+- Updated CI minimum Python, host gates on fork branch pushes and on-demand Windows hardened GUI smoke (not run remotely). Full pip-audit/Ruff, exact lock install and regeneration, build/CI dependencies, real GUI/MCP-to-RPC/confirmation and historical gate migration remain open. See [validation](docs/SECURITY_VALIDATION.md) for reproducibility and exact diagnostic differences. No push, release, addon installation or live-session restart; remain on the feature branch.
+
+
 ## Release-Pruefung c06b9e7 (2026-12-27, Windows)
 
 - `release_check.py` mit 1.1.4 und 26.3.0: 39 PASS, 0 FAIL, 1 SKIP (Ruff nicht in der venv, separat ohne Befund). Stage 12 je 66/66, native je 140, Smoke je 9/9.

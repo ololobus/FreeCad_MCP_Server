@@ -43,4 +43,5 @@ Report security issues privately to the fork maintainer if possible; avoid posti
 tokens, CAD files, or confidential exploit details publicly. The fork currently has
 no published security-supported release. Do not promote this branch until its
 dependency audit, host tests and isolated native FreeCAD smoke test pass.
-Refer to [the hardening plan](docs/SECURITY_HARDENING.md) for acceptance criteria.
+Refer to [the hardening plan](docs/SECURITY_HARDENING.md) for acceptance criteria
+and [security validation](docs/SECURITY_VALIDATION.md) for the measured results and blockers.

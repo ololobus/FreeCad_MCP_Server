@@ -1273,7 +1273,7 @@ def toolsets_resource() -> str:
 def main():
     """Run the MCP server."""
     bearer_header()  # no MCP service without an explicit valid secret
-    mcp.run()
+    mcp.run(transport="stdio")
 
 
 if __name__ == "__main__":

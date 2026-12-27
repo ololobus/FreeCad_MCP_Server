@@ -199,7 +199,7 @@ For the hardened fork, follow [HARDENED_SETUP.md](docs/HARDENED_SETUP.md) exclus
 
 ### Quick install (no repository clone)
 
-Requires Python 3.10+ and [pipx](https://pipx.pypa.io/) (or [uv](https://docs.astral.sh/uv/)). Close FreeCAD first.
+Requires Python 3.11+ and [pipx](https://pipx.pypa.io/) (or [uv](https://docs.astral.sh/uv/)). Close FreeCAD first.
 
 ```bash
 pipx install freecad-mcp-server      # installs the host (stdio MCP server)
@@ -259,7 +259,7 @@ pip install -e .
 ```
 
 For a reproducible, tamper-resistant install, use the hash-pinned lockfile instead
-(universal, Python 3.10+; `pip install --require-hashes` rejects any file whose hash differs):
+(universal, Python 3.11+; `pip install --require-hashes` rejects any file whose hash differs):
 
 ```bash
 pip install --require-hashes -r requirements.lock
@@ -267,7 +267,7 @@ pip install -e . --no-deps
 ```
 
 Regenerate it after changing dependencies with
-`uv pip compile pyproject.toml --universal --generate-hashes --python-version 3.10 -o requirements.lock`
+`uv pip compile pyproject.toml --universal --generate-hashes --python-version 3.11 -o requirements.lock`
 and check it with `pip-audit -r requirements.lock`.
 
 ### 3. Configure Claude Desktop

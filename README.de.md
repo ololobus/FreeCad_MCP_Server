@@ -203,7 +203,7 @@ FreeCAD GUI (Live Updates!)
 
 ### Schnellinstallation (ohne Repo-Klon)
 
-Voraussetzung: Python 3.10+ und [pipx](https://pipx.pypa.io/) (oder [uv](https://docs.astral.sh/uv/)). FreeCAD vorher schließen.
+Voraussetzung: Python 3.11+ und [pipx](https://pipx.pypa.io/) (oder [uv](https://docs.astral.sh/uv/)). FreeCAD vorher schließen.
 
 ```bash
 pipx install freecad-mcp-server      # installiert den Host (stdio-MCP-Server)

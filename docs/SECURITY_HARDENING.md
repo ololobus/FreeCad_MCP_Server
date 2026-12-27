@@ -1,6 +1,6 @@
 # Security hardening plan
 
-**Status:** initial implementation in review (2026-12-27); full SDK/native validation and dependency audit remain release blockers. Base: upstream `a30e279` (2.1.0 / bridge API 1.0.0).
+**Status:** implementation in review (2026-12-27); diagnostic host, real stdio and native console gates pass. Exact lockfile, dependency audit, GUI/RPC, approval and remaining regression gates are release blockers. See [validation](SECURITY_VALIDATION.md). Base: upstream `a30e279` (2.1.0 / bridge API 1.0.0).
 
 ## Objective and threat model
 

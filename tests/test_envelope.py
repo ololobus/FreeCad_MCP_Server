@@ -109,11 +109,11 @@ class EnvelopeTests(unittest.TestCase):
                    "references": [{"document": "Doc", "object": "Box"}], "retryable": False, "rollback_error": None}
         failure = FreeCADRemoteError(details["message"], details["code"], details)
         bridge = MagicMock(is_connected=True)
-        for method in ("call_function", "execute", "start_job", "get_job", "cancel_job", "get_document_state", "claim_document",
+        for method in ("call_function", "start_job", "get_job", "cancel_job", "get_document_state", "claim_document",
                        "release_document", "get_document_locks", "get_activity_log"):
             getattr(bridge, method).side_effect = failure
         names = [t["name"] for t in self.every["tools"] if t["name"] != "connect"]
-        self.assertEqual(len(names), 276)
+        self.assertEqual(len(names), 224)
         for name in names:
             function = getattr(server, name)
             with self.subTest(tool=name), patch.object(app, "_conn", bridge):
