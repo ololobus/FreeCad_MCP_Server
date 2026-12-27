@@ -12,7 +12,7 @@ markiert), **Behoben** (Fehler mit Ursache), **Tests**, **Doku**.
 ## 2026-12-27 — Ruff CI follow-up (unreleased)
 
 - **Changed:** move test module globals after imports in two potential E402 sites; emit Ruff results as GitHub annotations without changing lint rules.
-- **Tests:** 202 diagnostic host tests, OK (12 skips); workflow YAML parses. Actual Ruff results remain open because its log requires authentication and the pinned binary is unavailable offline.
+- **Tests:** 202 diagnostic host tests, OK (12 skips); workflow YAML parses. Local Ruff 0.17.8 on eae41c3: all checks passed (exit 0); remote CI rerun unverified.
 
 ## 2026-12-27 — fork PR CI workflow syntax fix (unreleased)
 

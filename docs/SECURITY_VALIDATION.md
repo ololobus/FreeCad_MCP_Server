@@ -119,13 +119,20 @@ spctl --assess --type execute --verbose=4 /Applications/FreeCAD.app
 If validation fails outside the sandbox, investigate the app's origin and
 compare with a fresh official signed release before using the bridge.
 
+## Ruff follow-up
+
+After the import-order changes in `eae41c3`, the user installed the exact CI
+version of Ruff. The local command `ruff check src freecad_addon tests scripts`
+with Ruff 0.17.8 returned `All checks passed!` (exit 0). No lint rules were
+disabled or relaxed. The remote CI rerun has not been verified.
+
 ## Release blockers
 
 - Independently verify the installed FreeCAD application's signature in a normal
   macOS Terminal; the sandboxed signing checks were inconclusive.
 
 - Exact lockfile install on supported Python/OS combinations, complete
-  vulnerability scan via `pip-audit`, Ruff and wheel/build review. Local
+  vulnerability scan via `pip-audit` and wheel/build review. Local
   network access and cached tooling were insufficient. The runtime lock does
   not pin the audit tool's dependencies, build dependencies or action tags;
   review those separately before publishing.

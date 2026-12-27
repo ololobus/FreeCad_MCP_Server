@@ -32,7 +32,7 @@ Plan und Arbeitsregeln: [AGENTS.md](AGENTS.md). Bisheriger Audit: [docs/AUDIT.md
 
 - Push workflow [52180834866](https://github.com/ololobus/FreeCad_MCP_Server/actions/runs/52180834866) for head `111a4d0` reached the jobs; wheel build and unpinned MCP 2.x host tests passed, Ruff exited 1. GitHub requires sign-in for detailed logs; the exact diagnostics could not be retrieved. Ruff 0.17.8 is absent from the local offline cache.
 - Removed the pre-import `ROOT` assignment from two locally identified potential E402 sites (`test_auth.py`, `test_security_hardening.py`) while retaining checkout-specific sys.path setup. Use GitHub output format for Ruff to surface future diagnostics as annotations; all configured rules and failure conditions are unchanged.
-- Diagnostic host suite: Ran 202 tests, OK (skipped=12), 8.281 s. Workflow YAML syntax checks and git diff --check passed. Ruff itself is not verified; obtain the actual job diagnostics or run the pinned Ruff version, then rerun the CI gate. No push or merge performed by the assistant.
+- Diagnostic host suite: Ran 202 tests, OK (skipped=12), 8.281 s. Workflow YAML syntax checks and git diff --check passed. Ruff was initially unavailable. After the user installed the exact CI version, Ruff 0.17.8 on eae41c3 returned `All checks passed!` (exit 0) for src, freecad_addon, tests and scripts. Remote CI rerun still needs verification. No push or merge performed by the assistant.
 
 
 ## Release-Pruefung c06b9e7 (2026-12-27, Windows)
