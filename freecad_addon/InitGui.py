@@ -25,15 +25,12 @@ if _addon_dir not in sys.path:
 def setup_rpc_server():
     """Start the RPC server."""
     try:
-        param = FreeCAD.ParamGet("User parameter:BaseApp/Preferences/Mod/FreecadAIBridge")
-        auto_start = param.GetBool("AutoStart", True)
+        from freecad_ai_bridge.endpoint import resolve_endpoint, startup_enabled
 
-        if auto_start:
-            from freecad_ai_bridge.endpoint import resolve_endpoint
+        if startup_enabled():
             from freecad_ai_bridge.rpc_server import start_server
 
-            # FREECAD_MCP_HOST / FREECAD_MCP_PORT override the preferences (one instance per agent)
-            host, port = resolve_endpoint(param.GetString("Host", "127.0.0.1"), param.GetInt("Port", 9875))
+            host, port = resolve_endpoint()
             start_server(host, port)
     except Exception as e:
         FreeCAD.Console.PrintError(f"FreecadAIBridge: Failed to start RPC server: {e}\n")

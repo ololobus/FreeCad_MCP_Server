@@ -1,8 +1,7 @@
 name: freecad-smoke
 
-# On demand only (workflow_dispatch). Run it before a release that contains important changes
-# (rule in AGENTS.md, plan stage C4 in docs/CI_PLAN.md). It starts a real FreeCAD GUI on a Windows runner and runs
-# a small subset of the native suite (scripts/ci_freecad_smoke.py). It does not replace --stage12-only.
+# On demand only. Exercise the hardened authenticated bridge in a dedicated GUI.
+# Historical upstream gates still require migration to the hardened contract.
 
 on:
   workflow_dispatch:
@@ -20,9 +19,6 @@ jobs:
       matrix:
         include:
           # URL and SHA256 are the official digests GitHub shows for the FreeCAD release assets.
-          - version: "1.1.4"
-            url: https://github.com/FreeCAD/FreeCAD/releases/download/1.1.4/FreeCAD_1.1.4-Windows-x86_64-py311.7z
-            sha256: 4828741fc91ee37fafcdb97a1abacb18b04ba451ac4372d9ff7a7349b36f4d6d
           - version: "26.3.0"
             url: https://github.com/FreeCAD/FreeCAD/releases/download/26.3/FreeCAD_26.3-Windows-x86_64.7z
             sha256: 097f7bb05e43770583599ed9f079ae3a70649be23a776fa7c426cb33c3413a5a
@@ -30,7 +26,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version-file: .python-version
       - name: Download FreeCAD ${{ matrix.version }} and verify checksum
         shell: pwsh
         env:
@@ -55,9 +51,9 @@ jobs:
           Copy-Item $sw.FullName (Join-Path $gui.DirectoryName 'opengl32.dll')
           Write-Host "software OpenGL $($sw.FullName) -> $($gui.DirectoryName)"
           "FREECAD_GUI=$($gui.FullName)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
-      - name: Run native smoke subset in the FreeCAD GUI
+      - name: Run hardened smoke in the FreeCAD GUI
         env:
           # The runner has no GPU (OpenGL 1.1); Qt's bundled software renderer (opengl32sw.dll) provides OpenGL 2+.
           QT_OPENGL: software
           QT_QUICK_BACKEND: software
-        run: python scripts/ci_freecad_smoke.py --freecad "$env:FREECAD_GUI" --timeout 900
+        run: python -B tests/hardened_smoke.py --freecad "$env:FREECAD_GUI"

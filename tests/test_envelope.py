@@ -67,7 +67,7 @@ def contract_references():
 class EnvelopeTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.every = registry("all,bim,fem,procurement,cam,coordination")
+        cls.every = registry("all,procurement,coordination")
         cls.references = contract_references()
 
     def check(self, result):
@@ -84,7 +84,7 @@ class EnvelopeTests(unittest.TestCase):
         tools = self.every["tools"]
         optional = [t["name"] for t in tools if "doc_name" in t["inputSchema"].get("properties", {})
                     and "doc_name" not in t["inputSchema"].get("required", [])]
-        self.assertEqual((len(tools), optional), (277, []))
+        self.assertEqual((len(tools), optional), (225, []))
         self.assertEqual({t["name"] for t in tools if t.get("outputSchema") != contracts.OUTPUT_SCHEMA}, set())
 
     def test_default_tool_list_is_smaller_than_before(self):
@@ -109,11 +109,11 @@ class EnvelopeTests(unittest.TestCase):
                    "references": [{"document": "Doc", "object": "Box"}], "retryable": False, "rollback_error": None}
         failure = FreeCADRemoteError(details["message"], details["code"], details)
         bridge = MagicMock(is_connected=True)
-        for method in ("call_function", "execute", "start_job", "get_job", "cancel_job", "get_document_state", "claim_document",
+        for method in ("call_function", "start_job", "get_job", "cancel_job", "get_document_state", "claim_document",
                        "release_document", "get_document_locks", "get_activity_log"):
             getattr(bridge, method).side_effect = failure
         names = [t["name"] for t in self.every["tools"] if t["name"] != "connect"]
-        self.assertEqual(len(names), 276)
+        self.assertEqual(len(names), 224)
         for name in names:
             function = getattr(server, name)
             with self.subTest(tool=name), patch.object(app, "_conn", bridge):
@@ -138,8 +138,7 @@ class EnvelopeTests(unittest.TestCase):
                 found = self.check(call(name, **arguments))
                 self.assertEqual([item["document"] for item in found["references"]], references)
                 self.assertEqual(found["data"], bridge_result("", ""))
-        with patch.object(app._conn, "execute", return_value=42):
-            self.assertEqual(self.check(call("execute_python", code="result = 42"))["data"], {"result": 42})
+        self.assertNotIn("execute_python", {tool.name for tool in asyncio.run(server.mcp.list_tools())})
 
     def test_connection_tools(self):
         with patch.object(app, "_conn", MagicMock(is_connected=False)):
@@ -152,8 +151,9 @@ class EnvelopeTests(unittest.TestCase):
         before = app._conn
         try:
             for connected, rejected, expected in [(True, False, None), (False, False, "Is FreeCAD running"), (False, True, "FREECAD_MCP_TOKEN")]:
-                bridge = MagicMock(auth_failed=rejected, connect=lambda: connected, get_version=lambda: "1.1.4")
-                with self.subTest(expected=expected), patch.object(server, "FreeCADConnection", return_value=bridge):
+                bridge = MagicMock(auth_failed=rejected, compatibility_failed=False, connect=lambda: connected, get_version=lambda: "1.1.4")
+                with self.subTest(expected=expected), patch.object(server, "FreeCADConnection", return_value=bridge), \
+                        patch.dict(os.environ, {"FREECAD_MCP_TOKEN": "a" * 40, "FREECAD_MCP_PORT": "1"}):
                     found = self.check(call("connect", port=1))
                     if expected:
                         self.assertEqual(found["error"]["code"], "transport_error")
@@ -201,12 +201,12 @@ class RequiredDocumentTests(unittest.TestCase):
             self.assertEqual(bridge.mock_calls, [])
 
     def test_only_these_tools_have_no_document_parameter(self):
-        tools = registry("all,bim,fem,procurement,cam,coordination")["tools"]
+        tools = registry("all,procurement,coordination")["tools"]
         self.assertEqual({tool["name"] for tool in tools if "doc_name" not in tool["inputSchema"].get("properties", {})}, {
-            "connect", "get_status", "create_document", "open_document", "execute_python",  # session
+            "connect", "get_status", "create_document", "open_document",  # session
             "execute_batch", "start_batch_job", "get_job", "cancel_job",  # document per step
             "resolve_subelement", "measure_distance", "measure_angle", "check_interference",  # document in the selection
-            "bim_inspect_ifc", "cam_analyze_gcode", "techdraw_list_templates",  # files
+            "techdraw_list_templates",  # files
             "get_capabilities", "get_console_log", "get_document_locks", "get_activity_log"})
 
     def test_rpc_keeps_the_parameter_name_of_save_and_close(self):

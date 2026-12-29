@@ -469,7 +469,7 @@ class ToolContractTests(unittest.TestCase):
                 "print(sorted(t.name for t in asyncio.run(server.mcp.list_tools()) if t.name.startswith('procurement_')), "
                 "len(asyncio.run(server.mcp.list_tools())))")
         tools = "['procurement_bom_to_spreadsheet', 'procurement_check_bom', 'procurement_summarize_bom']"
-        for toolsets, expected in (("all,procurement", tools + " 222"), ("all", "[] 219"), ("all,bim,fem,procurement", tools + " 260")):
+        for toolsets, expected in (("all,procurement", tools + " 221"), ("all", "[] 218")):
             with self.subTest(toolsets=toolsets):
                 done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
                                       env={**os.environ, "FREECAD_MCP_TOOLSETS": toolsets, "PYTHONPATH": str(ROOT / "src")})
@@ -1050,13 +1050,13 @@ class ToolContractTests(unittest.TestCase):
     def test_every_tool_has_annotations(self):
         from freecad_mcp import annotations
         import os
-        env = dict(os.environ, FREECAD_MCP_TOOLSETS="all,bim,fem,procurement,cam,coordination")
+        env = dict(os.environ, FREECAD_MCP_TOOLSETS="all,procurement,coordination")
         code = ("import asyncio,json;from freecad_mcp.server import mcp;"
                 "print(json.dumps([[t.name,t.title,t.annotations.model_dump(by_alias=True)] for t in asyncio.run(mcp.list_tools())]))")
         out = subprocess.run([sys.executable, "-c", code], env=dict(env, PYTHONPATH=str(ROOT / "src")),
                              capture_output=True, text=True, check=True).stdout
         tools = {name: (title, hints) for name, title, hints in json.loads(out.strip().splitlines()[-1])}
-        self.assertEqual(len(tools), 277)
+        self.assertEqual(len(tools), 225)
         for name, (title, hints) in tools.items():
             self.assertTrue(title, name)
             for key in ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint"):
@@ -1071,13 +1071,13 @@ class ToolContractTests(unittest.TestCase):
                 self.assertTrue(flag(name, "idempotentHint"), name)
                 self.assertFalse(flag(name, "destructiveHint"), name)
         for name in ("delete_object", "delete_objects", "close_document", "close_document_safe", "remove_properties",
-                     "exchange_export", "export_step", "save_document_safe", "bim_export_ifc", "cam_export_gcode",
-                     "cam_delete", "execute_python", "sketch_delete_geometry", "procurement_bom_to_spreadsheet"):
+                     "exchange_export", "export_step", "save_document_safe",
+                     "sketch_delete_geometry", "procurement_bom_to_spreadsheet"):
             self.assertTrue(flag(name, "destructiveHint"), name)
             self.assertFalse(flag(name, "readOnlyHint"), name)
         for name in ("create_document", "part_box", "set_properties", "create_sketch"):
             self.assertFalse(flag(name, "destructiveHint"), name)
-        self.assertTrue(flag("execute_python", "openWorldHint"))
+        self.assertTrue(flag("open_document", "openWorldHint"))
         self.assertFalse(flag("get_status", "openWorldHint"))
 
     def test_mcp_smoke_contracts_only_stays_importable(self):
@@ -1103,10 +1103,11 @@ class ToolsetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             schema.enabled_toolsets("sketch,nonsense")
         self.assertNotIn("bim", schema.enabled_toolsets("all"))
-        self.assertEqual(schema.enabled_toolsets("all,bim"), everything | {"bim"})
-        self.assertEqual(schema.enabled_toolsets("bim"), frozenset({"core", "bim"}))
+        for disabled in ("bim", "fem", "cam"):
+            with self.assertRaises(ValueError):
+                schema.enabled_toolsets("all," + disabled)
         names = [tool.name for tool in asyncio.run(server.mcp.list_tools())]
-        self.assertEqual(len(names), 219)  # default exposes every tool
+        self.assertEqual(len(names), 218)  # default exposes every tool
         for name in names:
             self.assertIn(schema.toolset_of(name), schema.TOOLSETS)
         self.assertEqual(schema.toolset_of("boolean_cut"), "part")
@@ -1131,228 +1132,38 @@ class ToolsetTests(unittest.TestCase):
         self.assertEqual((set(names), len(names)), (set(schema.BASIC_TOOLS), 44))  # every listed tool exists
         for text in ("FREECAD_MCP_TOOLSETS=basic", "assembly", "restart", "cannot load tools"):
             self.assertIn(text, instructions)
-        self.assertEqual(sum(item["hidden_tools"] for item in report["not_loaded"].values()), 219 - 44)
+        self.assertEqual(sum(item["hidden_tools"] for item in report["not_loaded"].values()), 218 - 44)
         names, instructions, report = results["basic,sketch"]
         self.assertIn("sketch_add_line", names)
         self.assertNotIn("sketch", report["not_loaded"])
         self.assertNotIn("sketch (", instructions)
         names, instructions, report = results["all"]
-        self.assertEqual((len(names), instructions), (219, None))
+        self.assertEqual((len(names), instructions), (218, None))
         self.assertNotIn("notice", report)
 
-    def test_bim_tools_appear_only_with_opt_in_toolset(self):
-        code = ("import asyncio; from freecad_mcp import server; "
-                "print(sorted(t.name for t in asyncio.run(server.mcp.list_tools()) if t.name.startswith('bim_')), "
-                "len(asyncio.run(server.mcp.list_tools())))")
-        for toolsets, expected in (("all,bim", "['bim_create_axes', 'bim_create_axis_system', 'bim_create_element', 'bim_create_grid', 'bim_create_opening', 'bim_create_roof', 'bim_create_schedule', 'bim_create_section_plane', 'bim_create_section_view', 'bim_create_space', 'bim_create_specialist', 'bim_create_stairs', 'bim_create_structure', 'bim_create_structure_element', 'bim_create_wall', 'bim_edit_element', 'bim_export_ifc', 'bim_import_ifc', 'bim_inspect', 'bim_inspect_ifc', 'bim_quantities', 'bim_set_containment', 'bim_set_hosting', 'bim_set_ifc', 'bim_set_material'] 244"),
-                                   ("bim", "'bim_set_material'] 105"),
-                                   ("all", "[] 219")):
-            with self.subTest(toolsets=toolsets):
-                done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
-                                      env={**os.environ, "FREECAD_MCP_TOOLSETS": toolsets, "PYTHONPATH": str(ROOT / "src")})
-                self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertIn(expected, done.stdout)
+    def test_disabled_workbenches_never_register(self):
+        names = {tool.name for tool in asyncio.run(server.mcp.list_tools())}
+        self.assertFalse(any(name.startswith(("bim_", "fem_", "cam_")) for name in names))
+        self.assertNotIn("execute_python", names)
+        for toolset in ("bim", "fem", "cam", "all,bim", "all,fem", "all,cam"):
+            done = subprocess.run([sys.executable, "-c", "from freecad_mcp import server"],
+                                  capture_output=True, text=True, timeout=120,
+                                  env={**os.environ, "FREECAD_MCP_TOOLSETS": toolset, "PYTHONPATH": str(ROOT / "src")})
+            self.assertNotEqual(done.returncode, 0)
+            self.assertIn("unknown toolset", done.stderr)
 
-    def test_fem_tools_appear_only_with_opt_in_toolset(self):
-        code = ("import asyncio; from freecad_mcp import server; "
-                "print(sorted(t.name for t in asyncio.run(server.mcp.list_tools()) if t.name.startswith('fem_')), "
-                "len(asyncio.run(server.mcp.list_tools())))")
-        fem = "['fem_add_constraint', 'fem_cancel_solve', 'fem_check', 'fem_create_analysis', 'fem_create_mesh', 'fem_edit_constraint', 'fem_get_results', 'fem_inspect', 'fem_mesh_info', 'fem_set_material', 'fem_show_results', 'fem_solve', 'fem_solve_status']"
-        for toolsets, expected in (("all,fem", fem + " 232"), ("all,bim,fem", fem + " 257"), ("all", "[] 219"), ("all,bim", "[] 244")):
-            with self.subTest(toolsets=toolsets):
-                done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
-                                      env={**os.environ, "FREECAD_MCP_TOOLSETS": toolsets, "PYTHONPATH": str(ROOT / "src")})
-                self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertIn(expected, done.stdout)
-
-    def test_cam_tools_appear_only_with_opt_in_toolset(self):
-        code = ("import asyncio; from freecad_mcp import server; "
-                "print(sorted(t.name for t in asyncio.run(server.mcp.list_tools()) if t.name.startswith('cam_')), "
-                "len(asyncio.run(server.mcp.list_tools())))")
-        cam = "['cam_add_dressup', 'cam_analyze_gcode', 'cam_check', 'cam_create_job', 'cam_create_operation', 'cam_create_tool_controller', 'cam_delete', 'cam_edit_dressup', 'cam_edit_job', 'cam_edit_operation', 'cam_edit_tool_controller', 'cam_export_gcode', 'cam_inspect']"
-        for toolsets, expected in (("all,cam", cam + " 232"), ("all", "[] 219"), ("all,bim,fem,procurement,cam", cam + " 273")):
-            with self.subTest(toolsets=toolsets):
-                done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
-                                      env={**os.environ, "FREECAD_MCP_TOOLSETS": toolsets, "PYTHONPATH": str(ROOT / "src")})
-                self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertIn(expected, done.stdout)
-
-    def test_cam_tool_arguments_are_forwarded_and_validated(self):
-        with patch.object(app._conn, "call_function", return_value={"reference": {"document": "D", "object": "Job"}}) as call:
-            server.cam_create_job("D", ["Box"], stock_kind="box", length_mm=70.0, width_mm=50.0, height_mm=12.0)
-            sent = call.call_args.kwargs
-            self.assertEqual(call.call_args.args[:2], ("freecad_ai_bridge.cam_ops", "create_job"))
-            self.assertEqual((sent["model_names"], sent["post"], sent["stock_kind"], sent["length_mm"]), (["Box"], "grbl", "box", 70.0))
-            server.cam_inspect("D", "Job")
-            call.assert_called_with("freecad_ai_bridge.cam_ops", "inspect_job", doc_name="D", job_name="Job")
-            server.cam_edit_job("D", "Job", safe_height_offset_mm=5.0)
-            self.assertEqual(call.call_args.args[:2], ("freecad_ai_bridge.cam_ops", "edit_job"))
-            server.cam_create_tool_controller("D", "Job", spindle_speed_rpm=10000.0, horizontal_feed_mm_min=800.0)
-            sent = call.call_args.kwargs
-            self.assertEqual((call.call_args.args[1], sent["tool_type"], sent["diameter_mm"], sent["horizontal_feed_mm_min"]),
-                             ("create_tool_controller", "endmill", 6.0, 800.0))
-            server.cam_edit_tool_controller("D", "TC", tool_number=3)
-            self.assertEqual(call.call_args.args[:2], ("freecad_ai_bridge.cam_ops", "edit_tool_controller"))
-            server.cam_create_operation("D", "Job", "profile", [{"object": "Box", "subelements": ["Face5"]}], side="Outside", step_down_mm=2.0)
-            sent = call.call_args.kwargs
-            self.assertEqual((call.call_args.args[1], sent["kind"], sent["side"], sent["step_down_mm"], sent["base"][0]["subelements"]),
-                             ("create_operation", "profile", "Outside", 2.0, ["Face5"]))
-            server.cam_add_dressup("D", "Profile", "tags", width_mm=6.0)
-            self.assertEqual((call.call_args.args[1], call.call_args.kwargs["kind"], call.call_args.kwargs["width_mm"]), ("add_dressup", "tags", 6.0))
-            server.cam_edit_operation("D", "Profile", final_depth_mm=1.0)
-            self.assertEqual((call.call_args.args[1], call.call_args.kwargs["final_depth_mm"]), ("edit_operation", 1.0))
-            server.cam_check("D", "Job")
-            call.assert_called_with("freecad_ai_bridge.cam_ops", "check_job", doc_name="D", job_name="Job")
-            server.cam_export_gcode("D", "Job", "C:/out/part.nc", overwrite=True)
-            self.assertEqual((call.call_args.args[1], call.call_args.kwargs["path"], call.call_args.kwargs["overwrite"], call.call_args.kwargs["post"]),
-                             ("export_gcode", "C:/out/part.nc", True, None))
-            server.cam_analyze_gcode("C:/out/part.nc")
-            call.assert_called_with("freecad_ai_bridge.cam_ops", "analyze_gcode", path="C:/out/part.nc")
-            server.cam_delete("D", "Job")
-            call.assert_called_with("freecad_ai_bridge.cam_ops", "preview_delete", doc_name="D", obj_name="Job")
-            server.cam_delete("D", "Job", confirmed_objects=["Job", "Tools"])
-            call.assert_called_with("freecad_ai_bridge.cam_ops", "delete", doc_name="D", obj_name="Job", confirmed_objects=["Job", "Tools"])
-
-    def test_cam_invalid_arguments_rejected_by_schema(self):
-        code = (
-            "import asyncio; from freecad_mcp import server\n"
-            "async def main():\n"
-            "    bad = [('cam_create_job', {'doc_name': 'D', 'model_names': []}),\n"
-            "           ('cam_create_job', {'doc_name': 'D', 'model_names': ['B'], 'stock_kind': 'sphere'}),\n"
-            "           ('cam_create_job', {'doc_name': 'D', 'model_names': ['B'], 'margin_mm': -1.0}),\n"
-            "           ('cam_create_tool_controller', {'doc_name': 'D', 'job_name': 'J', 'tool_type': 'vbit'}),\n"
-            "           ('cam_create_tool_controller', {'doc_name': 'D', 'job_name': 'J', 'horizontal_feed_mm_min': 0.0}),\n"
-            "           ('cam_edit_tool_controller', {'doc_name': 'D', 'controller_name': 'T', 'spindle_speed_rpm': 'fast'}),\n"
-            "           ('cam_edit_tool_controller', {'doc_name': 'D', 'controller_name': 'T', 'tool_number': 0}),\n"
-            "           ('cam_create_operation', {'doc_name': 'D', 'job_name': 'J', 'kind': 'thread', 'base': [{'object': 'B', 'subelements': ['Face1']}]}),\n"
-            "           ('cam_create_operation', {'doc_name': 'D', 'job_name': 'J', 'kind': 'profile', 'base': []}),\n"
-            "           ('cam_create_operation', {'doc_name': 'D', 'job_name': 'J', 'kind': 'profile', 'base': [{'object': 'B', 'subelements': ['Face1']}], 'step_down_mm': 0.0}),\n"
-            "           ('cam_export_gcode', {'doc_name': 'D', 'job_name': 'J', 'path': ''}),\n"
-            "           ('cam_export_gcode', {'doc_name': 'D', 'job_name': 'J', 'path': '/x.nc', 'overwrite': 'yes'}),\n"
-            "           ('cam_analyze_gcode', {}),\n"
-            "           ('cam_add_dressup', {'doc_name': 'D', 'operation_name': 'O', 'kind': 'drag_knife'}),\n"
-            "           ('cam_add_dressup', {'doc_name': 'D', 'operation_name': 'O', 'kind': 'tags', 'width_mm': 0.0}),\n"
-            "           ('cam_edit_operation', {'doc_name': 'D', 'operation_name': 'O', 'side': 'Left'})]\n"
-            "    for name, arguments in bad:\n"
-            "        try:\n"
-            "            await server.mcp.call_tool(name, arguments)\n"
-            "        except Exception:\n"
-            "            continue\n"
-            "        raise SystemExit(f'accepted invalid arguments for {name}: {arguments}')\n"
-            "asyncio.run(main()); print('REJECTED')")
-        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
-                              env={**os.environ, "FREECAD_MCP_TOOLSETS": "all,cam", "PYTHONPATH": str(ROOT / "src")})
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("REJECTED", done.stdout)
-
-    def test_fem_tool_arguments_are_forwarded_and_validated(self):
-        selection = {"document": "D", "object": "Box", "revision": "r", "subelement": "Face1"}
-        with patch.object(app._conn, "call_function", return_value={"reference": {"document": "D", "object": "A"}}) as call:
-            server.fem_create_analysis("D", "A")
-            call.assert_called_with("freecad_ai_bridge.fem_ops", "create_analysis", doc_name="D", name="A")
-            server.fem_set_material("D", "A", preset="steel")
-            self.assertEqual(call.call_args.args[:2], ("freecad_ai_bridge.fem_ops", "set_material"))
-            server.fem_add_constraint("D", "A", "force", references=[server.SubelementSelection(**selection)], force_n=1000.0)
-            sent = call.call_args.kwargs
-            self.assertEqual((sent["force_n"], sent["references"], sent["direction"]), (1000.0, [selection], None))
-            server.fem_edit_constraint("D", "F", force_n=2000.0)
-            self.assertEqual(call.call_args.args[:2], ("freecad_ai_bridge.fem_ops", "edit_constraint"))
-            server.fem_inspect("D", "A")
-            call.assert_called_with("freecad_ai_bridge.fem_ops", "inspect_analysis", doc_name="D", analysis_name="A")
-            for tool, function in ((server.fem_check, "check_analysis"), (server.fem_solve, "start_solve"), (server.fem_get_results, "get_results")):
-                tool("D", "A")
-                call.assert_called_with("freecad_ai_bridge.fem_ops", function, doc_name="D", analysis_name="A")
-            for tool, function in ((server.fem_solve_status, "solve_status"), (server.fem_cancel_solve, "cancel_solve")):
-                tool("D", "job-1")
-                call.assert_called_with("freecad_ai_bridge.fem_ops", function, doc_name="D", job_id="job-1")
-
-    def test_fem_invalid_arguments_rejected_by_schema(self):
-        code = (
-            "import asyncio; from freecad_mcp import server\n"
-            "base = dict(doc_name='D', analysis_name='A')\n"
-            "cases = [('fem_set_material', dict(base, youngs_modulus_mpa=1.0, poisson_ratio=0.5, density_kg_m3=1.0)),\n"
-            "         ('fem_set_material', dict(base, youngs_modulus_mpa=1.0, poisson_ratio=0.0, density_kg_m3=1.0)),\n"
-            "         ('fem_set_material', dict(base, youngs_modulus_mpa=0.0, poisson_ratio=0.3, density_kg_m3=1.0)),\n"
-            "         ('fem_set_material', dict(base, preset='copper')),\n"
-            "         ('fem_add_constraint', dict(base, kind='force', force_n=0.0)),\n"
-            "         ('fem_add_constraint', dict(base, kind='spring')),\n"
-            "         ('fem_add_constraint', dict(base, kind='force', force_n=True)),\n"
-            "         ('fem_add_constraint', dict(base, kind='force', force_n='1000 N'))]\n"
-            "for tool, arguments in cases:\n"
-            "    try:\n"
-            "        asyncio.run(server.mcp.call_tool(tool, arguments)); print('ACCEPTED', tool)\n"
-            "    except Exception as error:\n"
-            "        print('UNKNOWN' if 'nknown tool' in str(error) else 'REJECTED', tool)\n")
-        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
-                              env={**os.environ, "FREECAD_MCP_TOOLSETS": "all,fem", "PYTHONPATH": str(ROOT / "src")})
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(done.stdout.split().count("REJECTED"), 8, done.stdout)
-
-    def test_bim_batch_operations_only_with_opt_in(self):
-        code = ("from freecad_mcp import server; import typing; "
-                "print(sorted(o for o in typing.get_args(server.BatchStep.model_fields['operation'].annotation) if o.startswith('bim_')))")
-        for toolsets, expected in (("all,bim", "['bim_create_axes', 'bim_create_axis_system', 'bim_create_element', 'bim_create_grid', 'bim_create_opening', 'bim_create_roof', 'bim_create_schedule', 'bim_create_section_plane', 'bim_create_section_view', 'bim_create_space', 'bim_create_specialist', 'bim_create_stairs', 'bim_create_structure', 'bim_create_structure_element', 'bim_create_wall', 'bim_edit_element', 'bim_set_containment', 'bim_set_hosting', 'bim_set_ifc', 'bim_set_material']"), ("all", "[]")):
-            with self.subTest(toolsets=toolsets):
-                done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
-                                      env={**os.environ, "FREECAD_MCP_TOOLSETS": toolsets, "PYTHONPATH": str(ROOT / "src")})
-                self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertIn(expected, done.stdout)
-
-    def test_bim_ifc_tools_forwarded(self):
-        with patch.object(app._conn, "call_function", return_value={"schema": "IFC4"}) as call:
-            server.bim_export_ifc("D", ["B"], "C:/x/a.ifc", overwrite=True)
-            call.assert_called_with("freecad_ai_bridge.bim_ops", "export_ifc", doc_name="D", objects=["B"], path="C:/x/a.ifc", overwrite=True)
-            server.bim_inspect_ifc("C:/x/a.ifc")
-            call.assert_called_with("freecad_ai_bridge.bim_ops", "inspect_ifc", path="C:/x/a.ifc")
-            server.bim_import_ifc("D", "C:/x/a.ifc")
-            call.assert_called_with("freecad_ai_bridge.bim_ops", "import_ifc", doc_name="D", path="C:/x/a.ifc")
-
-    def test_bim_set_containment_forwarded(self):
-        with patch.object(app._conn, "call_function", return_value={"reference": {"document": "D", "object": "W"}}) as call:
-            server.bim_set_containment("D", "W", "L1")
-            self.assertEqual(call.call_args.args[:2], ("freecad_ai_bridge.bim_ops", "set_containment"))
-            self.assertEqual(call.call_args.kwargs, {"doc_name": "D", "obj_name": "W", "container": "L1"})
-
-    def test_bim_tool_arguments_are_forwarded_and_validated(self):
-        with patch.object(app._conn, "call_function", return_value={"reference": {"document": "D", "object": "W"}}) as call:
-            spec = {"base": {"kind": "points", "points": [[0, 0, 0], [4000, 0, 0]]}, "width": 200, "height": 2800}
-            model = server.BimWallSpec.model_validate(spec)
-            response = server.bim_create_wall("D", model)
-            self.assertEqual(response.status, "success")
-            self.assertEqual(call.call_args.args[:2], ("freecad_ai_bridge.bim_ops", "create_wall"))
-            self.assertEqual(call.call_args.kwargs["spec"]["base"]["points"][1], [4000, 0, 0])
-        for bad in ({"base": {"kind": "points", "points": [[0, 0, 0]]}, "width": 1, "height": 1},
-                    {"base": {"kind": "points", "points": [[0, 0, 0], [1, 0, 0]]}, "width": 0, "height": 1},
-                    {"base": {"kind": "points", "points": [[0, 0, 0], [1, 0, 0]]}, "width": 1, "height": 1, "align": "Top"},
-                    {"base": {"kind": "none"}, "width": 1, "height": 1},
-                    {"width": 1, "height": 1}):
-            with self.subTest(bad=bad), self.assertRaises(Exception):
-                server.BimWallSpec.model_validate(bad)
-
-    def test_bim_14b2_tools_forward_and_validate(self):
-        with patch.object(app._conn, "call_function", return_value={"reference": {"document": "D", "object": "X"}}) as call:
-            server.bim_create_roof("D", "Rect", 200.0, 30.0, 2000.0)
-            self.assertEqual(call.call_args.args[:2], ("freecad_ai_bridge.bim_ops", "create_roof"))
-            server.bim_create_stairs("D", 4000.0, 1000.0, 3000.0, 17)
-            self.assertEqual(call.call_args.kwargs["steps"], 17)
-            server.bim_create_axes("D", [0.0, 3000.0, 6000.0], 5000.0, "y")
-            self.assertEqual(call.call_args.kwargs["positions"], [0.0, 3000.0, 6000.0])
-        for tool, bad in (("bim_create_roof", ("D", "Rect", 1.0, 90.0, 1.0)), ("bim_create_roof", ("D", "Rect", 1.0, 0.0, 1.0)),
-                          ("bim_create_stairs", ("D", 1.0, 1.0, 1.0, 1)), ("bim_create_stairs", ("D", 1.0, 1.0, 1.0, 2.5)),
-                          ("bim_create_axes", ("D", [], 1.0)), ("bim_create_axes", ("D", [0.0], 1.0, "z"))):
-            with self.subTest(tool=tool, bad=bad):
-                with self.assertRaises(Exception):
-                    asyncio.run(server.mcp.call_tool(tool, dict(zip(
-                        {"bim_create_roof": ("doc_name", "base", "thickness", "angle", "run"),
-                         "bim_create_stairs": ("doc_name", "length", "width", "height", "steps"),
-                         "bim_create_axes": ("doc_name", "positions", "length", "direction")}[tool], bad))))
+    def test_disabled_workbench_operations_not_in_batch(self):
+        import typing
+        allowed = typing.get_args(server.BatchStep.model_fields["operation"].annotation)
+        self.assertFalse(any(name.startswith(("bim_", "fem_", "cam_")) for name in allowed))
+        self.assertNotIn("execute_python", allowed)
 
     def test_tool_exception_text_stays_visible_to_clients(self):
-        with patch.object(app._conn, "execute", side_effect=server.FreeCADRemoteError("Raw Python is disabled", "raw_python_disabled")):
-            result = asyncio.run(server.mcp.call_tool("execute_python", {"code": "pass"}))
+        with patch.object(app._conn, "call_function", side_effect=server.FreeCADRemoteError("Operation denied", "rpc_not_allowed")):
+            result = asyncio.run(server.mcp.call_tool("get_capabilities", {}))
         self.assertTrue(result.is_error)
-        self.assertEqual(result.structured_content["error"]["code"], "raw_python_disabled")
-        self.assertIn("Raw Python is disabled", result.content[0].text)
+        self.assertEqual(result.structured_content["error"]["code"], "rpc_not_allowed")
+        self.assertIn("Operation denied", result.content[0].text)
 
 
 if __name__ == "__main__":

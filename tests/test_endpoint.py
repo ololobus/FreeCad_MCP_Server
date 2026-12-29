@@ -20,8 +20,8 @@ class EndpointTests(unittest.TestCase):
         self.assertEqual(endpoint.resolve_endpoint("127.0.0.1", 9000, environ={}), ("127.0.0.1", 9000))
         self.assertEqual(endpoint.resolve_endpoint("127.0.0.1", 9000, environ={"FREECAD_MCP_PORT": "9911"}),
                          ("127.0.0.1", 9911))
-        self.assertEqual(endpoint.resolve_endpoint(environ={"FREECAD_MCP_HOST": "localhost", "FREECAD_MCP_PORT": " 9912 "}),
-                         ("localhost", 9912))
+        self.assertEqual(endpoint.resolve_endpoint(environ={"FREECAD_MCP_HOST": "127.0.0.1", "FREECAD_MCP_PORT": " 9912 "}),
+                         ("127.0.0.1", 9912))
 
     def test_invalid_port_is_an_error_not_a_fallback(self):
         for bad in ("abc", "0", "70000", "-1"):

@@ -3,6 +3,45 @@
 Zuletzt aktualisiert: 2026-11-22 (Release 1.1.2 vorbereitet, Linux getestet; W4 offen).
 Plan und Arbeitsregeln: [AGENTS.md](AGENTS.md). Bisheriger Audit: [docs/AUDIT.md](docs/AUDIT.md).
 
+## Security-hardening fork (2026-12-27, feature/security-hardening)
+
+- Base: upstream a30e279; plan committed as 9b8ae9e in docs/SECURITY_HARDENING.md.
+- Initial implementation: explicit startup, mandatory shared token, configured numeric IPv4 loopback, bounded HTTP reads, explicit RPC methods and operation allowlist, removal of raw-Python RPC/MCP, disabled BIM/FEM/CAM registrations and runtime probes, workspace file policy and non-clobber legacy exports, default destructive approval, API handshake, install source identity including startup scripts, safer installer staging, audit workflow, and dedicated setup/security documentation.
+- Verification on macOS, Python 3.12.11: 17/17 dedicated security tests pass (including mocked production HTTP handler), 118 tests reported by full host discovery; 8 errors due to missing mcp/pydantic, 12 skips (local socket bind unavailable and Linux-only launcher cases), no assertion failures. All 100 Python files parsed using ast.parse; git diff --check clean. The full suite is NOT green; SDK-dependent changes remain unverified. No dependency audit, Ruff, real authenticated socket, GUI approval or isolated native FreeCAD smoke result. The new tests/hardened_smoke.py is prepared but not executed.
+- Next: install audited locked runtime wheels in a disposable environment, run pip-audit and complete host/runtimes tests, adjust any remaining historical gates, then run isolated native smoke and interactive approval tests. Do not install the addon into the normal profile, connect it to an assistant, or release yet. No push or live FreeCAD restart performed.
+- Scope boundary: trusted source/dependencies and CAD input only; path checks and shared token are not OS sandboxing or cryptographic server identity. Native parsing, recomputation and same-user compromise remain outside the protection.
+
+
+### Follow-up validation (2026-12-27)
+
+- Manual advisory review identified GHSA-wwwj-544w-g5v6 in the original lock. Updated HTTPX2 and HTTPCore2 to 2.18.2 with PyPI-checked hashes; host Python minimum 3.11. The lock was updated narrowly, not fully regenerated; exact binary-only offline install resolved 36 packages but failed at missing cached cryptography 50.0.2.
+- Diagnostic environment (Python 3.14.4, MCP 2.3.0, HTTPX2/HTTPCore2 2.18.2, six other transitive version differences): final host discovery **Ran 202 tests, OK (skipped=12)** in 7.791 s. Actual SDK stdio initialization/tool discovery passed (225 tools). uv pip check passed (36 packages), 1,626 hashed RECORD entries verified. Fixed duplicate stale Bridge API version in app.py and migrated old test expectations.
+- Native FreeCAD 26.3.0 macOS console gate passed with real dispatcher: sketch, two boxes, grounded revolute assembly (1 DOF, solver code 0), STL, native FCStd save and dispatcher reopen, forbidden operation/file policy checks. GUI-only save/close success not tested. Added eight-path temporary profile preflight after observing that FREECAD_USER_DATA alone leaves real home/cache/config paths. The actual GUI bridge and confirmation gates remain unexecuted (sandbox denies loopback bind).
+- macOS signing check inconclusive: installed FreeCAD fails signature verification, but the sandbox also fails trust checks for system binaries and Gatekeeper returns an internal error. Repeat in normal Terminal before use; no modification to application. All 110 Python sources parsed, git diff --check passed.
+- Updated CI minimum Python, host gates on fork branch pushes and on-demand Windows hardened GUI smoke (not run remotely). Full pip-audit/Ruff, exact lock install and regeneration, build/CI dependencies, real GUI/MCP-to-RPC/confirmation and historical gate migration remain open. See [validation](docs/SECURITY_VALIDATION.md) for reproducibility and exact diagnostic differences. No push, release, addon installation or live-session restart; remain on the feature branch.
+
+
+### Fork PR #1 CI follow-up (2026-12-27)
+
+- User opened [fork PR #1](https://github.com/ololobus/FreeCad_MCP_Server/pull/1) with the three reviewed commits, head `0d14e46`.
+- At inspection, both the push and PR dependency-audit workflows report success on Ubuntu and Windows for Python 3.11–3.14 (eight jobs each), with four macOS jobs each queued. Do not treat the incomplete matrix as a full pass.
+- Host test workflow [run 52180369055](https://github.com/ololobus/FreeCad_MCP_Server/actions/runs/52180369055) failed before any jobs ran: YAML syntax at line 36 (plain scalar contains `: ` after `--only-binary=:all:`). Converted the command to a YAML block scalar without changing install flags. Ruby/Psych syntax parsing of all five workflows passed. GitHub rerun, host tests, CodeQL, macOS audit and GUI gate still pending verification. No merge or push performed by the assistant.
+
+
+### Ruff follow-up (2026-12-27)
+
+- Push workflow [52180834866](https://github.com/ololobus/FreeCad_MCP_Server/actions/runs/52180834866) for head `111a4d0` reached the jobs; wheel build and unpinned MCP 2.x host tests passed, Ruff exited 1. GitHub requires sign-in for detailed logs; the exact diagnostics could not be retrieved. Ruff 0.17.8 is absent from the local offline cache.
+- Removed the pre-import `ROOT` assignment from two locally identified potential E402 sites (`test_auth.py`, `test_security_hardening.py`) while retaining checkout-specific sys.path setup. Use GitHub output format for Ruff to surface future diagnostics as annotations; all configured rules and failure conditions are unchanged.
+- Diagnostic host suite: Ran 202 tests, OK (skipped=12), 8.281 s. Workflow YAML syntax checks and git diff --check passed. Ruff was initially unavailable. After the user installed the exact CI version, Ruff 0.17.8 on eae41c3 returned `All checks passed!` (exit 0) for src, freecad_addon, tests and scripts. Remote CI rerun still needs verification. No push or merge performed by the assistant.
+
+
+### Single Python CI policy (2026-12-29)
+
+- User requested one supported Python and no hosted macOS runs after repeated runner acquisition failures. Chose 3.14.x (already tested locally); tracked .python-version, package range >=3.14,<3.15, setup-python version-file in host/lint/latest-SDK/wheel/audit/on-demand GUI workflows. Native FreeCAD embedded Python unchanged.
+- Reduced host matrix from 6 to 2 jobs and dependency audit matrix from 12 to 2 (Linux/Windows). PR-triggered checks no longer duplicate feature-branch pushes; concurrency cancels stale runs for same event/ref. Main, weekly audit, manual gates, CodeQL, Ruff, wheel and latest-SDK checks retained. Host CI uses uv 0.13.13 with exact hash/binary-only sync, uv pip check and offline no-project execution. Added scripts/check_local.sh for local macOS/Linux audit, exact sync, host tests and lint; no automatic FreeCAD launch. Lock pins/hashes unchanged; updated regeneration command only.
+- Validation: uv created temporary Python 3.14.4 venv from version file; diagnostic environment uv pip check passed (36 packages), 203 host tests reported OK (12 skips, 8.629 s), Ruff 0.17.8 clean, all five YAML workflows parsed, shell syntax and git diff --check passed. Exact lock sync resolved 36 packages but failed on missing cached typer 0.29.2; local full audit/script and new CI matrix not run. Old PR eae41c3 completed Linux/Windows results green, macOS queued/failure infrastructure (see SECURITY_VALIDATION.md). Next: push, verify new matrix, run local gate in normal network-enabled terminal, then dedicated GUI verification. No normal FreeCAD modifications or push by assistant.
+
+
 ## Release-Pruefung c06b9e7 (2026-12-27, Windows)
 
 - `release_check.py` mit 1.1.4 und 26.3.0: 39 PASS, 0 FAIL, 1 SKIP (Ruff nicht in der venv, separat ohne Befund). Stage 12 je 66/66, native je 140, Smoke je 9/9.

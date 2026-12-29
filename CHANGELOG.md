@@ -9,6 +9,37 @@ Ausfuehrliche Laufdaten: [memory.md](memory.md); Vertraege: [docs/CONTRACTS.md](
 Kategorien: **Neu** (Tools/Optionen), **Geaendert** (Vertrag/Verhalten, Migrationen
 markiert), **Behoben** (Fehler mit Ursache), **Tests**, **Doku**.
 
+## 2026-12-29 — single Python and local macOS validation (unreleased)
+
+- **Migration:** Python 3.14.x is the sole supported MCP host version; `.python-version` controls uv and Python test workflows. Embedded FreeCAD Python is unchanged. Existing runtime lock pins/hashes preserved.
+- **CI:** two host and two security-audit jobs (Linux + Windows); local macOS gate via `scripts/check_local.sh` after hosted macOS capacity failures. Cancel superseded PR runs and remove duplicate feature-branch push checks. Keep main, scheduled, manual, Ruff, wheel, SDK compatibility, CodeQL and GUI checks.
+- **Tests:** uv selected Python 3.14.4; 203 diagnostic host tests OK (12 skips), Ruff 0.17.8 passed, five YAML workflows parsed, shell syntax clean. Exact dependency install and full local audit still blocked offline; new CI matrix pending.
+
+## 2026-12-27 — Ruff CI follow-up (unreleased)
+
+- **Changed:** move test module globals after imports in two potential E402 sites; emit Ruff results as GitHub annotations without changing lint rules.
+- **Tests:** 202 diagnostic host tests, OK (12 skips); workflow YAML parses. Local Ruff 0.17.8 on eae41c3: all checks passed (exit 0); remote CI rerun unverified.
+
+## 2026-12-27 — fork PR CI workflow syntax fix (unreleased)
+
+- **Fixed:** host workflow failed to parse a plain YAML scalar containing `--only-binary=:all:` followed by a space. Use a block scalar, preserving the hash-checked binary-only install command.
+- **Tests:** all five workflow files parse with Ruby/Psych; GitHub rerun pending. Initial dependency audit jobs succeeded on Ubuntu and Windows (Python 3.11–3.14); macOS jobs queued at inspection.
+
+## 2026-12-27 — dependency security update and isolated native validation (unreleased)
+
+- **Migration:** host Python 3.11+; HTTPX2/HTTPCore2 2.18.2 fixes known vulnerable pins (GHSA-wwwj-544w-g5v6). Targeted lock update with PyPI-checked hashes; full regeneration and exact installation still open.
+- **Fixed:** stale duplicate host Bridge API constant; outdated test expectations. Explicit MCP stdio transport. Native test harness checks eight disposable FreeCAD profile paths before launching.
+- **Tests:** diagnostic Python 3.14.4/MCP 2.3.0 (six transitive pin differences): 202 tests reported, OK (12 skips); real MCP stdio registry (225 tools), 36-package consistency check, 1,626 RECORD hash entries. Native FreeCAD 26.3.0 console passed sketch, revolute joint, export, round trip and negative policy checks. Full dependency audit, GUI/RPC, approval, Ruff, exact-lock and historical regression gates remain open; see [SECURITY_VALIDATION.md](docs/SECURITY_VALIDATION.md).
+- **Open:** installed FreeCAD signature verification is inconclusive in the sandbox (system signing control checks also fail); repeat outside the sandbox.
+- **CI:** host push tests on feature branch; on-demand hardened FreeCAD 26.3.0 Windows smoke prepared, not run remotely.
+
+## 2026-12-27 — initial security-hardening fork implementation (unreleased)
+
+- **Migration:** mandatory explicit startup, shared secret, IPv4 loopback endpoint and dedicated project root. Host/addon handshake uses a distinct hardened bridge version. Raw Python, CAM, BIM and FEM no longer exposed; destructive approval is on by default.
+- **Security:** bounded HTTP and exact RPC dispatch; project path constraints and overwrite checking; atomic non-clobber legacy exports; startup script integrity and unique installer staging; pinned dependency audit CI workflow. See SECURITY.md and docs/HARDENED_SETUP.md.
+- **Tests:** 17 new security regressions passed. Full host discovery reported 118 tests, 8 missing-dependency errors, 12 skips, no assertion failures. All 100 Python sources parsed. Full SDK, native FreeCAD, dependency audit and Ruff remain open. No release or installation.
+
+
 ## 2026-12-27 - capture_view: Schnitt, freier Blickwinkel, Zeichnungsblatt (noch nicht veroeffentlicht)
 
 - **Neu:** `capture_view` mit `direction` (freie Blickrichtung), `section` (Schnitt an einer Achsebene, Schnittflaechen orange), `objects` (nur diese

@@ -1,5 +1,12 @@
 # Plan: Test-CI und Testqualitaet (Vorschlag)
 
+> **Hardened fork note (2026-12-29):** the upstream plan below is historical.
+> The fork pins Python 3.14.x in `.python-version`, uses hash-checked uv
+> synchronization for host CI, and runs hosted tests/audits only on Linux and
+> Windows. macOS validation is performed locally with
+> [scripts/check_local.sh](../scripts/check_local.sh); see
+> [HARDENED_SETUP.md](HARDENED_SETUP.md) for the current fork procedure.
+
 > **Release-Pruefung (seit 2026-12-27):** `python scripts/release_check.py --freecad <exe> [--freecad <exe2>] --old-python <mcp-1.30-venv>/python`
 > fuehrt Hosttests, Ruff, native Suite, Stage 12 (beide Durchlaeufe), 16 Opt-in-/Agenten-Gates und den Smoke-Test aus; unter WSL ueber
 > `bash scripts/release_check_wsl.sh ...`. Der Maus-Gate `stagec7d_mouse` ist nicht enthalten.

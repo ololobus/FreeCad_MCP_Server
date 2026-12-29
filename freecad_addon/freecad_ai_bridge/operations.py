@@ -42,57 +42,25 @@ def _auth_capabilities() -> dict:
 
 
 def _bridge_install_identity() -> dict:
-    """Loaded package directory and SHA-256 over its sorted relative .py names and bytes."""
+    """Loaded addon source identity; same hash algorithm as host CLI."""
     import hashlib
     from pathlib import Path
 
     root = Path(__file__).resolve().parent
+    addon_root = root.parent
+    files = [addon_root / "Init.py", addon_root / "InitGui.py", *root.glob("*.py")]
     digest = hashlib.sha256()
-    files = sorted(root.glob("*.py"))
-    for path in files:
-        digest.update(path.name.encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
+    for path in sorted(files):
+        digest.update(path.relative_to(addon_root).as_posix().encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
     return {"package_path": str(root), "file_count": len(files), "sha256": digest.hexdigest()}
-
-
-def _bim_capabilities() -> dict:
-    """Stage 14a (opt-in host toolset 'bim'): Arch/IfcOpenShell availability; Arch is imported lazily and never required."""
-    from freecad_ai_bridge.bim_ops import _arch_runtime
-
-    return {"stage": "14d", "host_toolset": "bim (opt-in: FREECAD_MCP_TOOLSETS=all,bim)",
-            "tested_versions": ["1.1.4", "26.3.0"], **_arch_runtime(),
-            "operations": ["bim_create_structure", "bim_create_wall", "bim_inspect", "bim_set_containment",
-                           "bim_create_structure_element", "bim_create_opening", "bim_set_hosting", "bim_create_roof", "bim_create_stairs",
-                           "bim_create_axes", "bim_edit_element", "bim_set_ifc", "bim_set_material", "bim_quantities",
-                           "bim_create_axis_system", "bim_create_grid", "bim_create_space", "bim_create_schedule",
-                           "bim_create_section_plane", "bim_create_section_view", "bim_export_ifc", "bim_inspect_ifc", "bim_import_ifc"],
-            "ifc": {"schema": "IFC4", "export": "native exporter, staged + atomic, read back with IfcOpenShell",
-                    "inspect": "IfcOpenShell read-only, no document needed", "import": "NativeIFC, geometry-only project object (documented loss)"},
-            "spaces": "from a closed wall ring (inner faces) or a closed solid; open rooms rejected; area reported",
-            "schedule": "native Arch schedule spreadsheet; count/volume/length/area verified against quantities",
-            "section_plane": "native section plane; cut regions per element computed from the solids",
-            "edit": "walls (width, height, align, generated-base points) and structure elements (length, width, height)",
-            "materials": "single (reuse by label, color, density) or wall layers summing to the wall width",
-            "quantities": "per element and totals by kind; wall volume net of openings",
-            "roof": "closed planar wire base, uniform or per-edge angle/run (90 = gable); rise = run*tan(angle) reported",
-            "stairs": "straight or half-turn (U) flight with landing; riser=height/steps, tread=length/(steps-1); extends to -Y of its placement",
-            "axes": "parallel lines at absolute positions, direction x or y; end points returned",
-            "structure_elements": ["column", "beam", "slab"],
-            "openings": {"presets": "native ArchWindow presets (windows and doors)", "host": "straight wall segments",
-                         "void": "width x height x wall thickness, verified after recompute"},
-            "structure": ["project", "site", "building", "level"],
-            "wall_bases": ["points", "object_edge_path", "object_solid"], "wall_alignments": ["Left", "Center", "Right"],
-            "coordinates": "document_global mm; a level groups objects and carries its elevation, it does not move members",
-            "limits": ["corner/spiral stairs are not available in native Arch (straight and U-turn only)", "non-convex rooms are solid snapshots, not live boundary spaces", "schedules cannot hold IFC property columns", "IFC schema IFC4 only", "IFC import via the legacy importer is broken on 1.1.4 (NativeIFC geometry-only import is used)",
-                       "no structural, code-compliance or quantity-takeoff guarantee"]}
 
 
 def get_capabilities() -> dict:
     """Report loaded bridge contracts and runtime availability without recompute."""
     from freecad_ai_bridge.batch import BATCH_OPERATIONS
     from freecad_ai_bridge.document_ops import _SUPPORTED
-    from freecad_ai_bridge.cam_ops import _probe_runtime as _probe_cam_runtime
-    from freecad_ai_bridge.fem_ops import _probe_runtime
     from freecad_ai_bridge.security import raw_python_enabled
+    from freecad_ai_bridge.workspace import workspace_root
 
     try:
         import TechDraw
@@ -108,8 +76,8 @@ def get_capabilities() -> dict:
         "freecad_version": list(FreeCAD.Version()),
         "gui_available": bool(FreeCAD.GuiUp),
         "available_workbenches": sorted(FreeCADGui.listWorkbenches()) if FreeCAD.GuiUp else [],
-        "fem_runtime": _probe_runtime(),
-        "cam_runtime": _probe_cam_runtime(),
+        "fem_runtime": {"usable": False, "disabled": True},
+        "cam_runtime": {"usable": False, "disabled": True},
         "features": {
             "explicit_reference_resolution": True,
             "structured_errors": True,
@@ -150,6 +118,8 @@ def get_capabilities() -> dict:
         "approval": _approval_capabilities(),
         "document_locks": _lock_capabilities(),
         "authentication": _auth_capabilities(),
+        "security": {"workspace": str(workspace_root()), "external_rpc": False, "disabled_toolsets": ["bim", "fem", "cam"],
+                     "raw_python": False, "os_sandbox": False},
         "batch": {"operations": sorted(BATCH_OPERATIONS), "max_steps": 100, "max_bytes": 65536,
                   "references": "{'$ref': 'earlier_id'} resolves name; same document only",
                   "excluded": ["file_io", "document_lifecycle", "undo_redo", "nested_batch", "scripts"],
@@ -276,9 +246,9 @@ def get_capabilities() -> dict:
                                "limits": ["source provenance is object Names, not persistent UUID identity",
                                           "ordered geometry-rank provenance conservatively rejects projected topology changes; no automatic remapping",
                                           "no universal overlap validation or manufacturing assurance"]},
-            "bim": _bim_capabilities(),
+            "bim": {"usable": False, "disabled": True},
             "normal_mode": {"raw_python_disabled": not raw_python_enabled(),
-                            "developer_opt_in": "FREECAD_MCP_ALLOW_RAW_PYTHON=1",
+                            "developer_opt_in": False,
                             "sandbox": False},
             "geometry_selection": {"kinds": ["face", "edge", "vertex"], "max_page": 256, "max_subelements": 10000,
                                    "filters": ["geometry_type", "position", "bbox", "normal", "axis", "radius", "area", "length"],

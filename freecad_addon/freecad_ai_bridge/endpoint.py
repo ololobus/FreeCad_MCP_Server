@@ -1,28 +1,38 @@
-"""Bind address of the AI Bridge; shared by the addon start-up and host tests (no FreeCAD import)."""
+"""Local-only bridge endpoint and explicit startup policy."""
 
+import ipaddress
 import os
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 9875
 HOST_ENVIRONMENT = "FREECAD_MCP_HOST"
 PORT_ENVIRONMENT = "FREECAD_MCP_PORT"
+ENABLE_ENVIRONMENT = "FREECAD_MCP_ENABLE"
 
 
-def resolve_endpoint(preference_host: str = DEFAULT_HOST, preference_port: int = DEFAULT_PORT, environ=None):
-    """Environment (FREECAD_MCP_HOST / FREECAD_MCP_PORT) overrides the stored preferences.
+def startup_enabled(environ=None):
+    return (os.environ if environ is None else environ).get(ENABLE_ENVIRONMENT) == "1"
 
-    One FreeCAD instance per agent: start each instance with its own FREECAD_MCP_PORT. An invalid port is an error
-    rather than a silent fallback, so two agents never end up on the same bridge by accident.
-    """
-    environ = os.environ if environ is None else environ
-    host = (environ.get(HOST_ENVIRONMENT) or preference_host or DEFAULT_HOST).strip()
-    raw = (environ.get(PORT_ENVIRONMENT) or "").strip()
-    if not raw:
-        return host, int(preference_port)
+
+def validate_endpoint(host, port):
     try:
-        port = int(raw)
-    except ValueError:
-        raise ValueError(f"{PORT_ENVIRONMENT} must be an integer between 1 and 65535, got {raw!r}") from None
-    if not 1 <= port <= 65535:
-        raise ValueError(f"{PORT_ENVIRONMENT} must be between 1 and 65535, got {port}")
+        address = ipaddress.IPv4Address(host) if isinstance(host, str) else None
+    except ipaddress.AddressValueError:
+        address = None
+    if address is None or not address.is_loopback or str(address) != host:
+        raise ValueError("FreeCAD MCP requires a numeric IPv4 loopback address")
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("FreeCAD MCP port must be an integer between 1 and 65535")
     return host, port
+
+
+def resolve_endpoint(preference_host=DEFAULT_HOST, preference_port=DEFAULT_PORT, environ=None):
+    """Use explicit environment configuration; never fall back from invalid values."""
+    environ = os.environ if environ is None else environ
+    host = environ.get(HOST_ENVIRONMENT, preference_host)
+    raw = environ.get(PORT_ENVIRONMENT)
+    try:
+        port = int(raw) if raw is not None else preference_port
+    except (ValueError, TypeError):
+        raise ValueError("FREECAD_MCP_PORT must be an integer between 1 and 65535") from None
+    return validate_endpoint(host, port)

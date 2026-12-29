@@ -45,27 +45,7 @@ BATCH_OPERATIONS = {
     # docs/EDGE_FILTER.md K2: edges described by edge_filter, evaluated when the step runs
     "partdesign_fillet": ("partdesign_ops", "fillet"),
     "partdesign_chamfer": ("partdesign_ops", "chamfer"),
-    # Stage 14a (host toolset "bim"): structured BIM operations; nested spec validated by the operation itself
-    "bim_create_structure": ("bim_ops", "create_structure"),
-    "bim_create_wall": ("bim_ops", "create_wall"),
-    "bim_set_containment": ("bim_ops", "set_containment"),
-    "bim_create_structure_element": ("bim_ops", "create_structure_element"),
-    "bim_create_opening": ("bim_ops", "create_opening"),
-    "bim_set_hosting": ("bim_ops", "set_hosting"),
-    "bim_create_roof": ("bim_ops", "create_roof"),
-    "bim_create_stairs": ("bim_ops", "create_stairs"),
-    "bim_create_axes": ("bim_ops", "create_axes"),
-    "bim_create_axis_system": ("bim_ops", "create_axis_system"),
-    "bim_create_grid": ("bim_ops", "create_grid"),
-    "bim_create_space": ("bim_ops", "create_space"),
-    "bim_create_element": ("bim_ops", "create_element"),
-    "bim_create_specialist": ("bim_ops", "create_specialist"),
-    "bim_create_schedule": ("bim_ops", "create_schedule"),
-    "bim_create_section_plane": ("bim_ops", "create_section_plane"),
-    "bim_create_section_view": ("bim_ops", "create_section_view"),
-    "bim_edit_element": ("bim_ops", "edit_element"),
-    "bim_set_ifc": ("bim_ops", "set_ifc"),
-    "bim_set_material": ("bim_ops", "set_material"),
+
 }
 REFERENCE_PARAMETERS = {"obj_name", "base_name", "tool_name", "parent", "container", "host", "level", "base", "sketch_name", "body_name",
                         "feature_name", "axis_name", "direction_name", "plane_name"}

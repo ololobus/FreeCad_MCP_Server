@@ -35,15 +35,15 @@ class ApprovalTests(unittest.TestCase):
     def env(self, **values):
         return patch.dict("os.environ", values, clear=True)
 
-    def test_mode_defaults_to_off_and_unknown_is_fail_safe(self):
+    def test_mode_defaults_to_destructive_and_unknown_is_fail_safe(self):
         with self.env():
-            self.assertEqual(self.approval.mode(), "off")
+            self.assertEqual(self.approval.mode(), "destructive")
         for value, expected in (("off", "off"), (" Destructive ", "destructive"), ("ALL", "all"), ("bogus", "destructive")):
             with self.subTest(value=value), self.env(FREECAD_MCP_CONFIRM=value):
                 self.assertEqual(self.approval.mode(), expected)
 
     def test_off_never_asks(self):
-        with self.env():
+        with self.env(FREECAD_MCP_CONFIRM="off"):
             self.approval.check("freecad_ai_bridge.operations", "delete_object", {"obj_name": "Box"}, True)
         self.assertEqual(self.asked, [])
 
@@ -58,7 +58,7 @@ class ApprovalTests(unittest.TestCase):
             (("freecad_ai_bridge.document_ops", "close_document_safe", {"doc_name": "D", "discard_changes": False}), False),
             (("freecad_ai_bridge.document_ops", "save_document_safe", {"doc_name": "D", "path": str(existing), "overwrite": True}), True),
             (("freecad_ai_bridge.document_ops", "save_document_safe", {"doc_name": "D", "path": str(missing), "overwrite": True}), False),
-            (("freecad_ai_bridge.document_ops", "save_document_safe", {"doc_name": "D", "path": str(existing), "overwrite": False}), False),
+            (("freecad_ai_bridge.document_ops", "save_document_safe", {"doc_name": "D", "path": str(existing), "overwrite": False}), True),
             (("freecad_ai_bridge.exchange_ops", "export_model", {"path": str(existing), "overwrite": True}), True),
             (("freecad_ai_bridge.exchange_ops", "export_model", {"path": str(missing), "overwrite": True}), False),
             (("freecad_ai_bridge.view_ops", "export_step", {"path": str(existing)}), True),
@@ -85,13 +85,14 @@ class ApprovalTests(unittest.TestCase):
                     self.approval.check("freecad_ai_bridge.operations", "delete_object", {"obj_name": "Box"}, True)
                 self.assertEqual(caught.exception.code, code)
 
-    def test_test_hook_decides_without_dialog(self):
+    def test_environment_cannot_bypass_dialog(self):
         self.approval.set_decider(None)
-        with self.env(FREECAD_MCP_CONFIRM="destructive", FREECAD_TEST_CONFIRM="allow"):
-            self.approval.check("freecad_ai_bridge.operations", "delete_object", {"obj_name": "Box"}, True)
-        with self.env(FREECAD_MCP_CONFIRM="destructive", FREECAD_TEST_CONFIRM="deny"), self.assertRaises(self.approval.BridgeError) as caught:
-            self.approval.check("freecad_ai_bridge.operations", "delete_object", {"obj_name": "Box"}, True)
-        self.assertEqual(caught.exception.code, "approval_denied")
+        with self.env(FREECAD_MCP_CONFIRM="destructive", FREECAD_TEST_CONFIRM="allow"), \
+                patch.object(self.approval, "_dialog", return_value="deny") as dialog:
+            with self.assertRaises(self.approval.BridgeError) as caught:
+                self.approval.check("freecad_ai_bridge.operations", "delete_object", {"obj_name": "Box"}, True)
+            self.assertEqual(caught.exception.code, "approval_denied")
+            dialog.assert_called_once()
 
     def test_timeout_stays_below_the_gui_timeout(self):
         with self.env():

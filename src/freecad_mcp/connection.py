@@ -4,6 +4,7 @@ Handles connection, reconnection, and health checks to the FreeCAD addon.
 """
 
 import json
+import ipaddress
 import math
 import os
 import re
@@ -41,17 +42,15 @@ class FreeCADRemoteError(RuntimeError):
 
 AGENT_HEADER = "X-FreeCAD-MCP-Agent"
 TOKEN_ENVIRONMENT = "FREECAD_MCP_TOKEN"
-AUTH_HINT = ("the bridge requires a token: set the same FREECAD_MCP_TOKEN (16+ characters) in the environment of FreeCAD and of "
+AUTH_HINT = ("the bridge requires a token: set the same FREECAD_MCP_TOKEN (32+ URL-safe characters) in the environment of FreeCAD and of "
              "this MCP server")
 
 
 def bearer_header():
-    """Authorization header value for FREECAD_MCP_TOKEN (A3, opt-in), or None. Never logged or echoed in errors."""
-    token = os.environ.get(TOKEN_ENVIRONMENT)
-    if not token:
-        return None
-    if token != token.strip() or not token.isprintable() or " " in token or not 16 <= len(token) <= 512:
-        raise ValueError(f"{TOKEN_ENVIRONMENT} must be 16..512 printable characters without spaces")
+    """Mandatory secret; never log or echo the value."""
+    token = os.environ.get(TOKEN_ENVIRONMENT, "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{32,512}", token):
+        raise ValueError("FREECAD_MCP_TOKEN is required (32..512 URL-safe ASCII characters; generate a random secret)")
     return f"Bearer {token}"
 
 
@@ -79,29 +78,53 @@ class _TimeoutTransport(xmlrpc.client.Transport):
     def send_headers(self, connection, headers):
         super().send_headers(connection, headers)
         connection.putheader(AGENT_HEADER, agent_id())
-        authorization = bearer_header()
-        if authorization is not None:
-            connection.putheader("Authorization", authorization)
+        connection.putheader("Authorization", bearer_header())
+
+    def request(self, host, handler, request_body, verbose=False):
+        # The stdlib Transport.request can replay a request after disconnect.
+        # CAD mutations have unknown outcome if the response is lost.
+        return self.single_request(host, handler, request_body, verbose)
 
     def make_connection(self, host):
+        if not isinstance(host, str) or not re.fullmatch(r"[0-9.]+:[0-9]+", host):
+            raise ValueError("RPC transport requires a numeric IPv4 loopback endpoint with port")
+        address, port = host.rsplit(":", 1)
+        validate_endpoint(address, int(port))
         connection = super().make_connection(host)
         connection.timeout = self.timeout
         return connection
 
 
-def default_endpoint() -> tuple[str, int]:
-    """Bridge address: FREECAD_MCP_HOST / FREECAD_MCP_PORT, else 127.0.0.1:9875 (one FreeCAD instance per agent)."""
-    host = (os.environ.get("FREECAD_MCP_HOST") or "127.0.0.1").strip()
-    raw = (os.environ.get("FREECAD_MCP_PORT") or "").strip()
-    if not raw:
-        return host, 9875
+EXPECTED_BRIDGE_API_VERSION = "1.0.0-hardened.1"
+
+
+def validate_endpoint(host, port):
     try:
-        port = int(raw)
-    except ValueError:
-        raise ValueError(f"FREECAD_MCP_PORT must be an integer between 1 and 65535, got {raw!r}") from None
-    if not 1 <= port <= 65535:
-        raise ValueError(f"FREECAD_MCP_PORT must be between 1 and 65535, got {port}")
+        address = ipaddress.IPv4Address(host) if isinstance(host, str) else None
+    except ipaddress.AddressValueError:
+        address = None
+    if address is None or not address.is_loopback or str(address) != host:
+        raise ValueError("FreeCAD MCP requires a numeric IPv4 loopback address")
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("FreeCAD MCP port must be an integer between 1 and 65535")
     return host, port
+
+
+def default_endpoint() -> tuple[str, int]:
+    host = os.environ.get("FREECAD_MCP_HOST", "127.0.0.1")
+    try:
+        port = int(os.environ.get("FREECAD_MCP_PORT", "9875"))
+    except ValueError:
+        raise ValueError("FREECAD_MCP_PORT must be an integer between 1 and 65535") from None
+    return validate_endpoint(host, port)
+
+
+def configured_endpoint(host="127.0.0.1", port=9875):
+    """The MCP tool can reconnect, but cannot select another endpoint."""
+    configured = default_endpoint()
+    if (host, port) != ("127.0.0.1", 9875) and validate_endpoint(host, port) != configured:
+        raise ValueError("The bridge endpoint is fixed by FREECAD_MCP_HOST / FREECAD_MCP_PORT")
+    return configured
 
 
 class FreeCADConnection:
@@ -109,14 +132,15 @@ class FreeCADConnection:
 
     def __init__(self, host: str | None = None, port: int | None = None, timeout: float | None = None):
         default_host, default_port = default_endpoint()
-        self.host = default_host if host is None else host
-        self.port = default_port if port is None else port
+        self.host, self.port = validate_endpoint(default_host if host is None else host,
+                                                default_port if port is None else port)
         self.timeout = default_timeout() if timeout is None else timeout
         # xmlrpc.client.ServerProxy shares one HTTP connection and is not thread-safe, while the MCP SDK runs
         # synchronous tool handlers in worker threads. One proxy per thread keeps parallel calls apart.
         self._local = threading.local()
         self._connected = False
-        self.auth_failed = False  # the bridge answered 401: token missing or wrong (A3)
+        self.auth_failed = False
+        self.compatibility_failed = False
 
     @property
     def _proxy(self):
@@ -128,10 +152,14 @@ class FreeCADConnection:
 
     @property
     def url(self) -> str:
-        return f"http://{self.host}:{self.port}/RPC2"
+        host, port = validate_endpoint(self.host, self.port)
+        return f"http://{host}:{port}/RPC2"
 
     def connect(self) -> bool:
         """Establish connection to FreeCAD."""
+        bearer_header()  # fail before any socket or request is created
+        self.compatibility_failed = False
+        self.auth_failed = False
         try:
             self._proxy = xmlrpc.client.ServerProxy(
                 self.url,
@@ -139,9 +167,14 @@ class FreeCADConnection:
                 transport=_TimeoutTransport(self.timeout),
             )
             result = self._proxy.ping()
-            self._connected = result == "pong"
+            self._connected = result == "pong" and self._proxy.get_bridge_api_version() == EXPECTED_BRIDGE_API_VERSION
+            self.compatibility_failed = result == "pong" and not self._connected
             self.auth_failed = False
             return self._connected
+        except xmlrpc.client.Fault:
+            self._connected = False
+            self.compatibility_failed = True
+            return False
         except xmlrpc.client.ProtocolError as error:
             self._connected = False
             self.auth_failed = error.errcode == 401
@@ -153,14 +186,16 @@ class FreeCADConnection:
     @property
     def is_connected(self) -> bool:
         """Check if connection is alive."""
+        if not self._connected:
+            return False
         if not self._proxy:
-            if not self._connected:
-                return False
-            # connect() ran in another worker thread: proxies are per thread, so build this thread's own.
-            self._proxy = xmlrpc.client.ServerProxy(
-                self.url, allow_none=True, transport=_TimeoutTransport(self.timeout))
+            return self.connect()  # independent worker-thread proxy must also verify the peer
         try:
-            return self._proxy.ping() == "pong"
+            if self._proxy.ping() == "pong" and self._proxy.get_bridge_api_version() == EXPECTED_BRIDGE_API_VERSION:
+                return True
+            self._connected = False
+            self.compatibility_failed = True
+            return False
         except Exception:
             self._connected = False
             return False
@@ -170,6 +205,8 @@ class FreeCADConnection:
         bearer_header()  # a malformed FREECAD_MCP_TOKEN is reported by name instead of as "cannot connect"
         if not self.is_connected:
             if not self.connect():
+                if self.compatibility_failed:
+                    raise ConnectionError("The peer is not the expected hardened FreeCAD bridge; update both components together")
                 if self.auth_failed:
                     raise ConnectionError(f"FreeCAD AI Bridge at {self.url} rejected the connection: {AUTH_HINT}.")
                 raise ConnectionError(
@@ -181,12 +218,6 @@ class FreeCADConnection:
         """Get FreeCAD version."""
         self.ensure_connected()
         return self._proxy.get_version()
-
-    def execute(self, code: str) -> Any:
-        """Execute arbitrary Python code in FreeCAD."""
-        self.ensure_connected()
-        response = self._proxy.execute(code)
-        return self._parse_response(response)
 
     def call_function(self, module: str, function: str, **kwargs) -> Any:
         """Call a specific function in FreeCAD via the RPC bridge.

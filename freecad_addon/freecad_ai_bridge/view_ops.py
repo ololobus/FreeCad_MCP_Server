@@ -6,6 +6,7 @@ import os
 import re
 import tempfile
 from contextlib import contextmanager
+from pathlib import Path
 
 import FreeCAD
 import FreeCADGui
@@ -245,33 +246,49 @@ def _export_mesh(path, objects):
     return {"path": path, "objects_exported": len(objects), "facets": combined.CountFacets}
 
 
-def export_step(path: str, obj_names: list = None, doc_name: str = None) -> dict:
-    """Export objects to STEP format.
+def _publish_new_export(path, suffixes, writer):
+    """Publish a complete file atomically, never replacing an existing destination."""
+    from freecad_ai_bridge.workspace import checked_file
 
-    Args:
-        path: Output file path
-        obj_names: List of object names to export (None = all visible)
-    """
+    target = checked_file(path, suffixes, writing=True)
+    with tempfile.TemporaryDirectory(prefix="freecad-export-", dir=target.parent) as directory:
+        staged = Path(directory) / ("model" + target.suffix)
+        result = writer(str(staged))
+        if not staged.is_file() or staged.stat().st_size == 0:
+            raise BridgeError("file_write_failed", "Export did not produce a complete file")
+        try:
+            os.link(staged, target)
+        except FileExistsError:
+            raise BridgeError("file_exists", "Destination already exists; use exchange_export for explicit overwrite") from None
+    return {**result, "path": str(target)}
+
+
+def export_step(path: str, obj_names: list = None, doc_name: str = None) -> dict:
+    """Export objects to a new STEP file in the project workspace."""
     import Import
     objects = _export_objects(doc_name, obj_names)
     for obj in objects:
         if not has_shape(obj):
             raise ValueError(f"Object '{obj.Name}' has no STEP-exportable shape")
 
-    Import.export(objects, path)
-    losses = ["FreeCAD feature history, constraints, and Assembly joints are not preserved in STEP."]
-    return {"path": path, "objects_exported": len(objects), "format": "STEP",
-            "losses": losses, "warnings": losses}
+    def write(staged):
+        Import.export(objects, staged)
+        losses = ["FreeCAD feature history, constraints, and Assembly joints are not preserved in STEP."]
+        return {"objects_exported": len(objects), "format": "STEP", "losses": losses, "warnings": losses}
+
+    return _publish_new_export(path, {".step", ".stp"}, write)
 
 
 def export_stl(path: str, obj_names: list = None, doc_name: str = None) -> dict:
-    """Export objects to STL format."""
-    return _export_mesh(path, _export_objects(doc_name, obj_names))
+    """Export objects to a new STL file in the project workspace."""
+    objects = _export_objects(doc_name, obj_names)
+    return _publish_new_export(path, {".stl"}, lambda staged: _export_mesh(staged, objects))
 
 
 def export_obj(path: str, obj_names: list = None, doc_name: str = None) -> dict:
-    """Export objects to OBJ format."""
-    return _export_mesh(path, _export_objects(doc_name, obj_names))
+    """Export objects to a new OBJ file in the project workspace."""
+    objects = _export_objects(doc_name, obj_names)
+    return _publish_new_export(path, {".obj"}, lambda staged: _export_mesh(staged, objects))
 
 
 def import_step(path: str, doc_name: str = None) -> dict:
