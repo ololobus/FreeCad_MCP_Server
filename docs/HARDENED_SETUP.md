@@ -26,16 +26,26 @@ requires confirmation). Legacy mesh and STEP exporters do not replace existing f
 
 Use a reviewed, fixed Git commit, not a mutable remote branch or the upstream PyPI package.
 Inspect `requirements.lock`; audit packages for known vulnerabilities before installing.
-The host requires Python 3.11 or later for the patched HTTPX2 dependency.
+The fork supports one MCP host Python minor version: 3.14.x, pinned in
+[.python-version](../.python-version) and enforced by package metadata. This is
+independent of FreeCAD's embedded Python. Use a current 3.14 security patch release.
 See [security validation](SECURITY_VALIDATION.md) for the diagnostic test results
-and the still-unverified exact lockfile.
-With a trusted Python 3.12 and uv, from this fork's root:
+and remaining exact-lock verification work.
+
+With a trusted uv installation, from this fork's root:
 
 ```sh
-uvx --from 'pip-audit==2.10.0' pip-audit --require-hashes -r requirements.lock
-uv venv --python 3.12 .venv
-uv pip sync --python .venv/bin/python --require-hashes --only-binary :all: requirements.lock
+uvx --python 3.14 --from 'pip-audit==2.10.0' pip-audit --require-hashes -r requirements.lock
+uv venv .venv
+uv pip sync --python .venv --require-hashes --only-binary :all: requirements.lock
+uv pip check --python .venv
 ```
+
+The version file selects Python for uv and every Python-based test workflow.
+Do not use plain `uv sync` or `uv run` to resolve unpinned project dependencies.
+Use `uv pip sync` with the reviewed hash lock; to run from the exact environment
+without dependency resolution use `uv run --no-project --offline --python .venv`.
+The lockfile is retained, not replaced with a new uv.lock.
 
 The audit tool is separate from the MCP runtime environment. Its transitive dependencies
 and build dependencies used for wheel distribution need separate review. Do not
@@ -83,6 +93,31 @@ profile to check the exact API version and source identity. The hash describes f
 on disk, not a tamperproof measurement of code already loaded into memory.
 
 ## Validation
+
+Hosted CI runs the pinned host tests and security audit on Linux and Windows
+with Python from `.python-version`. Ruff, the unpinned SDK compatibility
+test, wheel smoke, CodeQL and the on-demand Windows FreeCAD GUI gate remain.
+Hosted macOS runners repeatedly failed to acquire capacity; macOS checks are
+local, not removed from the verification requirements. The PR workflow runs
+on PR changes; branch pushes no longer duplicate it, and superseded runs
+for the same event/ref are cancelled. Main-branch and scheduled security
+checks are retained.
+
+Run the full local host/dependency gate on macOS (or Linux) from the checkout
+in a normal terminal with network access:
+
+```sh
+./scripts/check_local.sh
+```
+
+It audits first, synchronizes hash-verified binary wheels into the dedicated
+project .venv, checks installed dependency compatibility, runs host tests and
+Ruff. It refuses to use an existing .venv with a different Python minor
+version. It does not launch FreeCAD or install the addon.
+A failed or unfinished audit is not a successful security gate.
+
+Use these separate native/GUI gates only after verifying the installed
+FreeCAD application and its dedicated temporary profile:
 
 ```sh
 PYTHONPATH=src:freecad_addon .venv/bin/python -B -m unittest discover -s tests -p test_security_hardening.py -v

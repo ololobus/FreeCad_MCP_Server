@@ -9,6 +9,12 @@ Ausfuehrliche Laufdaten: [memory.md](memory.md); Vertraege: [docs/CONTRACTS.md](
 Kategorien: **Neu** (Tools/Optionen), **Geaendert** (Vertrag/Verhalten, Migrationen
 markiert), **Behoben** (Fehler mit Ursache), **Tests**, **Doku**.
 
+## 2026-12-29 — single Python and local macOS validation (unreleased)
+
+- **Migration:** Python 3.14.x is the sole supported MCP host version; `.python-version` controls uv and Python test workflows. Embedded FreeCAD Python is unchanged. Existing runtime lock pins/hashes preserved.
+- **CI:** two host and two security-audit jobs (Linux + Windows); local macOS gate via `scripts/check_local.sh` after hosted macOS capacity failures. Cancel superseded PR runs and remove duplicate feature-branch push checks. Keep main, scheduled, manual, Ruff, wheel, SDK compatibility, CodeQL and GUI checks.
+- **Tests:** uv selected Python 3.14.4; 203 diagnostic host tests OK (12 skips), Ruff 0.17.8 passed, five YAML workflows parsed, shell syntax clean. Exact dependency install and full local audit still blocked offline; new CI matrix pending.
+
 ## 2026-12-27 — Ruff CI follow-up (unreleased)
 
 - **Changed:** move test module globals after imports in two potential E402 sites; emit Ruff results as GitHub annotations without changing lint rules.

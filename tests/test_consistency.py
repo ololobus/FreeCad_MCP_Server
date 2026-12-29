@@ -56,7 +56,9 @@ class VersionConsistencyTests(unittest.TestCase):
 class DependencyPolicyTests(unittest.TestCase):
     def test_security_floor_and_lock_for_httpx2(self):
         project = tomllib.loads(_read("pyproject.toml"))["project"]
-        self.assertEqual(project["requires-python"], ">=3.11")
+        pinned = _read(".python-version").strip()
+        major, minor = map(int, pinned.split("."))
+        self.assertEqual(project["requires-python"], f">={major}.{minor},<{major}.{minor + 1}")
         self.assertIn("httpx2>=2.18.2,<3", project["dependencies"])
         lock = _read("requirements.lock")
         for package in ("httpx2", "httpcore2"):
@@ -64,6 +66,16 @@ class DependencyPolicyTests(unittest.TestCase):
             self.assertEqual(pins, ["2.18.2"])
         self.assertNotIn("python_full_version < '3.11'", lock)
 
+
+    def test_ci_uses_single_python_pin_and_no_hosted_macos(self):
+        for workflow in ("test.yml", "security-dependencies.yml", "freecad-smoke.yml"):
+            with self.subTest(workflow=workflow):
+                text = _read(f".github/workflows/{workflow}")
+                self.assertIn("python-version-file: .python-version", text)
+                self.assertNotRegex(text, r"(?m)^\s*python-version:")
+                self.assertNotIn("macos-latest", text)
+                self.assertNotIn("feature/security-hardening]", text)
+        self.assertEqual(tuple(sys.version_info[:2]), tuple(map(int, _read(".python-version").strip().split("."))))
 
 class PackagingTests(unittest.TestCase):
     def test_source_package_excludes_local_agent_files(self):

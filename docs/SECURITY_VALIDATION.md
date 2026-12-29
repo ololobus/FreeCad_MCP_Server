@@ -16,7 +16,7 @@ SDK's HTTP client transport; nevertheless the vulnerable dependency is present.
 
 Apply the security floor `httpx2>=2.18.2,<3` and lock both HTTPX2 and HTTPCore2
 to 2.18.2. The [HTTPX2 release](https://pypi.org/project/httpx2/2.18.2/) requires
-Python 3.11 or later; the host package and CI now require 3.11+, independently
+Python 3.11 or later; the host package and CI initially required 3.11+, independently
 of FreeCAD's embedded Python. Artifact hashes were recovered from cached PyPI
 metadata and cross-checked against the published
 [HTTPX2](https://pypi.org/project/httpx2/2.18.2/#files) and
@@ -126,12 +126,47 @@ version of Ruff. The local command `ruff check src freecad_addon tests scripts`
 with Ruff 0.17.8 returned `All checks passed!` (exit 0). No lint rules were
 disabled or relaxed. The remote CI rerun has not been verified.
 
+## Single Python validation policy (2026-12-29)
+
+The first failed remote security run
+([52180374494](https://github.com/ololobus/FreeCad_MCP_Server/actions/runs/52180374494))
+reported that hosted macOS runners could not acquire jobs after multiple
+attempts, with capacity notices; Linux/Windows audit jobs had succeeded.
+The user reported the macOS retry failed again. This is not a recorded
+vulnerability finding. The last inspected PR run for `eae41c3` had passed
+all completed Linux/Windows host tests, dependency audits, Ruff, wheel
+build, latest SDK smoke and CodeQL, with macOS jobs still queued.
+
+The fork now supports Python 3.14.x for the host, with a committed
+`.python-version` (3.14), package version range `>=3.14,<3.15`, and all
+Python test workflows reading that file. Keep the existing hash-pinned
+runtime lock; no package pin or hash was changed. The host workflow now
+uses uv 0.13.13 to synchronize hash-verified binary wheels, checks the
+installed environment, and runs tests without project resolution.
+Both audit and host matrices cover Linux and Windows only; macOS moves
+to the explicit [local gate](../scripts/check_local.sh). The PR workflow
+does not duplicate feature-branch push jobs, and superseded runs of the
+same event/ref are cancelled. Main and scheduled security checks remain.
+
+Local validation:
+- uv selected CPython 3.14.4 from the committed version pin when creating
+  a fresh disposable venv.
+- Existing diagnostic environment (six transitive pin differences noted
+  above): 36 compatible packages; unittest **Ran 203 tests, OK
+  (skipped=12)** in 8.629 s; Ruff 0.17.8 passed all checks.
+- All five workflow YAML files parsed, the local shell script passed
+  `sh -n`, and `git diff --check` passed.
+- Exact-lock offline sync resolved 36 packages but failed because a pinned
+  `typer==0.29.2` wheel was not cached. The full local audit/script and
+  the new GitHub workflow matrix were not executed here; the network-enabled
+  local gate and remote CI remain required. No FreeCAD session was launched.
+
 ## Release blockers
 
 - Independently verify the installed FreeCAD application's signature in a normal
   macOS Terminal; the sandboxed signing checks were inconclusive.
 
-- Exact lockfile install on supported Python/OS combinations, complete
+- Exact lockfile install on Python 3.14 across Linux/Windows CI and local macOS, complete
   vulnerability scan via `pip-audit` and wheel/build review. Local
   network access and cached tooling were insufficient. The runtime lock does
   not pin the audit tool's dependencies, build dependencies or action tags;

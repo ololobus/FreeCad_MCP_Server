@@ -35,6 +35,13 @@ Plan und Arbeitsregeln: [AGENTS.md](AGENTS.md). Bisheriger Audit: [docs/AUDIT.md
 - Diagnostic host suite: Ran 202 tests, OK (skipped=12), 8.281 s. Workflow YAML syntax checks and git diff --check passed. Ruff was initially unavailable. After the user installed the exact CI version, Ruff 0.17.8 on eae41c3 returned `All checks passed!` (exit 0) for src, freecad_addon, tests and scripts. Remote CI rerun still needs verification. No push or merge performed by the assistant.
 
 
+### Single Python CI policy (2026-12-29)
+
+- User requested one supported Python and no hosted macOS runs after repeated runner acquisition failures. Chose 3.14.x (already tested locally); tracked .python-version, package range >=3.14,<3.15, setup-python version-file in host/lint/latest-SDK/wheel/audit/on-demand GUI workflows. Native FreeCAD embedded Python unchanged.
+- Reduced host matrix from 6 to 2 jobs and dependency audit matrix from 12 to 2 (Linux/Windows). PR-triggered checks no longer duplicate feature-branch pushes; concurrency cancels stale runs for same event/ref. Main, weekly audit, manual gates, CodeQL, Ruff, wheel and latest-SDK checks retained. Host CI uses uv 0.13.13 with exact hash/binary-only sync, uv pip check and offline no-project execution. Added scripts/check_local.sh for local macOS/Linux audit, exact sync, host tests and lint; no automatic FreeCAD launch. Lock pins/hashes unchanged; updated regeneration command only.
+- Validation: uv created temporary Python 3.14.4 venv from version file; diagnostic environment uv pip check passed (36 packages), 203 host tests reported OK (12 skips, 8.629 s), Ruff 0.17.8 clean, all five YAML workflows parsed, shell syntax and git diff --check passed. Exact lock sync resolved 36 packages but failed on missing cached typer 0.29.2; local full audit/script and new CI matrix not run. Old PR eae41c3 completed Linux/Windows results green, macOS queued/failure infrastructure (see SECURITY_VALIDATION.md). Next: push, verify new matrix, run local gate in normal network-enabled terminal, then dedicated GUI verification. No normal FreeCAD modifications or push by assistant.
+
+
 ## Release-Pruefung c06b9e7 (2026-12-27, Windows)
 
 - `release_check.py` mit 1.1.4 und 26.3.0: 39 PASS, 0 FAIL, 1 SKIP (Ruff nicht in der venv, separat ohne Befund). Stage 12 je 66/66, native je 140, Smoke je 9/9.
